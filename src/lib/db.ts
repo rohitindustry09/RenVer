@@ -17,10 +17,6 @@ export interface ProjectConfig {
   limits?: { memory?: string; cpus?: string };
   /** Folders inside the container whose files are kept across deploys (see storage.ts). */
   storage?: string[];
-  /** Whether a deploy keeps the saved folders' files. Missing means true; false makes every deploy a clean, full build. */
-  keepData?: boolean;
-  /** Which set of saved-folder volumes is current (see volume-name.ts). Missing means 0. */
-  dataGeneration?: number;
   /** DNS servers this app's container uses instead of the server's own; empty or missing means the server's. */
   dns?: string[];
   /** Set when RenVer built the project from one of its own templates (see wordpress-site.ts), not from the person's code. */
@@ -322,22 +318,6 @@ export function updateProjectStorage(id: string, paths: string[]): void {
   const current = getProject(id);
   if (!current) return;
   const next: ProjectConfig = { ...current.config, storage: paths };
-  open().prepare("UPDATE projects SET config = ? WHERE id = ?").run(JSON.stringify(next), id);
-}
-
-/** Chooses whether deploys keep the saved folders' files (true) or start clean every time (false). */
-export function updateProjectKeepData(id: string, keepData: boolean): void {
-  const current = getProject(id);
-  if (!current) return;
-  const next: ProjectConfig = { ...current.config, keepData };
-  open().prepare("UPDATE projects SET config = ? WHERE id = ?").run(JSON.stringify(next), id);
-}
-
-/** Records which volume generation is current, after a clean deploy went live. */
-export function updateProjectDataGeneration(id: string, generation: number): void {
-  const current = getProject(id);
-  if (!current) return;
-  const next: ProjectConfig = { ...current.config, dataGeneration: generation };
   open().prepare("UPDATE projects SET config = ? WHERE id = ?").run(JSON.stringify(next), id);
 }
 

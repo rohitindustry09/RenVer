@@ -9,7 +9,6 @@ import { ConfirmDialog } from "../ConfirmDialog";
 import { RuntimeLogs } from "./RuntimeLogs";
 import { RuntimeResources } from "./RuntimeResources";
 import { DnsCard } from "./DnsCard";
-import { DataModeCard } from "./DataModeCard";
 import { StorageCard } from "./StorageCard";
 
 interface Props {
@@ -85,8 +84,6 @@ export function RuntimeTab({ project, onChanged }: Props) {
 
       {/* Each key starts with the card's own name: siblings that share a key (two empty lists, both "[]") make React duplicate them. */}
       <RuntimeResources key={`limits:${JSON.stringify(project.config.limits ?? {})}`} project={project} onSaved={onChanged} />
-
-      <DataModeCard project={project} onSaved={onChanged} />
 
       <StorageCard key={`storage:${JSON.stringify(project.config.storage ?? [])}`} project={project} onSaved={onChanged} />
 

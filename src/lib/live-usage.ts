@@ -11,7 +11,7 @@ import { parseDockerStats, type ContainerStats } from "./docker-stats";
 import { imageTagFor } from "./image-tag";
 import { reservedMemory } from "./reserved-memory";
 import { getLimits } from "./runtime-settings";
-import { currentVolumeName } from "./volume-name";
+import { volumeName } from "./volume-name";
 
 const BYTES_PER_MB = 1024 * 1024;
 const STATS_CACHE_MS = 3_000;
@@ -81,7 +81,7 @@ function serverMemory(): { totalMB: number; usedMB: number } {
 
 /** What one project holds on disk: its image, its container's writable layer, its saved folders and its saved source copies. */
 export function projectDisk(
-  project: { id: string; container: string | null; config: { storage?: string[]; dataGeneration?: number } },
+  project: { id: string; container: string | null; config: { storage?: string[] } },
   df: DockerDf,
   sourceBytes: number,
   imageSizes: ReadonlyMap<string, number> = new Map(),
@@ -90,7 +90,7 @@ export function projectDisk(
   // `docker image ls` lists every tag; `system df` lists an image once even when several tags share it.
   const image = tag ? (imageSizes.get(tag) ?? df.images.find((i) => `${i.repository}:${i.tag}` === tag)?.fullBytes ?? 0) : 0;
   const writable = project.container ? (df.containers.find((c) => c.name === project.container)?.bytes ?? 0) : 0;
-  const wanted = new Set((project.config.storage ?? []).map((p) => currentVolumeName(project.id, project.config, p)));
+  const wanted = new Set((project.config.storage ?? []).map((p) => volumeName(project.id, p)));
   const volumes = df.volumes.filter((v) => wanted.has(v.name)).reduce((total, v) => total + v.bytes, 0);
   return { bytes: image + writable + volumes + sourceBytes, image, writable, volumes, sources: sourceBytes };
 }

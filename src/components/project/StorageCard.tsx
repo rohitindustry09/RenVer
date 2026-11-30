@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { useFetch } from "@/hooks/useFetch";
 import type { PublicProject } from "@/lib/api";
 import { api } from "@/lib/client-api";
 import { validateStoragePaths } from "@/lib/storage";
@@ -12,25 +11,12 @@ interface Props {
 }
 
 /** Folders inside the app that keep their files when the app is deployed again (databases in files, uploads, caches). */
-interface Advice {
-  workdir: string | null;
-  isRunning?: boolean;
-  suggestions: { path: string; reason: string }[];
-  warnings: string[];
-}
-
 export function StorageCard({ project, onSaved }: Props) {
   const saved = project.config.storage ?? [];
   const [text, setText] = useState(saved.join("\n"));
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
-
-  const { data: advice, reload: lookAgain } = useFetch<Advice>(`/api/projects/${project.id}/storage/suggest`);
-  const toLines = (value: string): string[] => value.split("\n").map((line) => line.trim()).filter(Boolean);
-  const listed = toLines(text);
-  const offered = (advice?.suggestions ?? []).filter((s) => !listed.includes(s.path));
-  const addFolder = (path: string) => setText((current) => [...toLines(current), path].join("\n"));
 
   const checked = validateStoragePaths(text);
   const isChanged = checked.ok && checked.value.join("\n") !== saved.join("\n");
@@ -65,33 +51,6 @@ export function StorageCard({ project, onSaved }: Props) {
           keep their files, one per line (for example <span className="mono">/data</span>). They are kept across deploys and
           restarts, and deleted only when you delete the project.
         </p>
-        <div className="toolbar">
-          <button type="button" className="btn sm" disabled={project.status !== "running"} onClick={() => void lookAgain()}>
-            Check what my app wrote
-          </button>
-          <span className="small muted">
-            {project.status === "running"
-              ? "Use your app for a moment (for example upload something), then press this: RenVer asks Docker which files it created and lists their folders."
-              : "Start the project first, so RenVer can see which files it writes."}
-          </span>
-        </div>
-        {offered.length > 0 && (
-          <div className="stack-sm">
-            <span className="label">Folders to keep</span>
-            <ul className="commit-list" aria-label="Suggested folders">
-              {offered.map((suggestion) => (
-                <li key={suggestion.path} style={{ alignItems: "center" }}>
-                  <span className="mono">{suggestion.path}</span>
-                  <span className="muted small" style={{ flex: 1 }}>{suggestion.reason}</span>
-                  <button type="button" className="btn sm" onClick={() => addFolder(suggestion.path)}>Add</button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-        {(advice?.warnings ?? []).map((warning) => (
-          <p className="notice warn" key={warning} role="status">{warning}</p>
-        ))}
         <label className="field">
           <span className="label">Folders inside the app</span>
           <textarea
