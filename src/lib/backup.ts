@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { decryptFile, encryptFile, isEncryptedFile } from "./backup-crypto";
+import { resolveBinary } from "./binaries";
 import { dumpPath, parseDumpName } from "./db-dumps";
 
 /**
@@ -101,11 +102,11 @@ export function backupPath(dataDir: string, name: string): string {
 
 /** tar is run with relative paths from a working directory, which avoids drive-letter quirks of some tar builds. */
 async function tar(args: string[], cwd: string): Promise<void> {
-  await run("tar", args, { cwd, timeout: TAR_TIMEOUT_MS, windowsHide: true });
+  await run(resolveBinary("tar"), args, { cwd, timeout: TAR_TIMEOUT_MS, windowsHide: true });
 }
 
 async function tarOutput(args: string[], cwd: string): Promise<string> {
-  const { stdout } = await run("tar", args, { cwd, timeout: TAR_TIMEOUT_MS, windowsHide: true, maxBuffer: MAX_LISTING_BYTES });
+  const { stdout } = await run(resolveBinary("tar"), args, { cwd, timeout: TAR_TIMEOUT_MS, windowsHide: true, maxBuffer: MAX_LISTING_BYTES });
   return stdout;
 }
 

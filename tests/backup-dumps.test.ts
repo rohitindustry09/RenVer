@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { resolveBinary } from "@/lib/binaries";
 import { makeTarGz, validBackupEntries } from "./helpers/tar";
 import { clearRestoreMarker, createBackup, readRestoreMarker, restoreBackup, validateBackupArchive } from "@/lib/backup";
 
@@ -34,7 +35,7 @@ const dumpFile = (name = DUMP, content = "SELECT 1;") => {
   return { name, file };
 };
 
-const listArchive = (file: string): string[] => execFileSync("tar", ["-tzf", file], { encoding: "utf8" }).split(/\r?\n/).filter(Boolean);
+const listArchive = (file: string): string[] => execFileSync(resolveBinary("tar"), ["-tzf", file], { encoding: "utf8" }).split(/\r?\n/).filter(Boolean);
 
 describe("backups that carry database data", () => {
   it("includes the given dumps and lists them in the manifest", async () => {

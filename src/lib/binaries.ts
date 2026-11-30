@@ -64,6 +64,12 @@ export function resolveBinary(
   exists: Exists = fs.existsSync,
   readdir: ReadDir = readDirSafe,
 ): string {
+  // Windows ships its own tar. Another one earlier on PATH (Git's GNU tar, when RenVer is started from Git Bash) reads
+  // "C:\..." as a remote host and mangles backslashes, so backups and restores would fail. Always prefer Windows' own.
+  if (name === "tar" && platform === "win32") {
+    const system = path.win32.join(env.SystemRoot ?? env.windir ?? "C:\Windows", "System32", "tar.exe");
+    return exists(system) ? system : name;
+  }
   if (isOnPath(name, platform, env, exists)) return name;
   const known = binaryCandidates(name, platform, env).find(exists);
   if (known) return known;

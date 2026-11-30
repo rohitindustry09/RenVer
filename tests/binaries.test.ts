@@ -61,3 +61,21 @@ describe("binaryCandidates", () => {
     expect(binaryCandidates("caddy", "win32", {})).toEqual([]);
   });
 });
+
+describe("resolveBinary for tar on Windows", () => {
+  const env = { PATH: "C:\\Program Files\\Git\\usr\\bin;C:\\Windows\\System32", SystemRoot: "C:\\Windows" };
+  const system = "C:\\Windows\\System32\\tar.exe";
+
+  it("uses Windows' own tar even when another tar (such as Git's GNU tar) comes first on PATH", () => {
+    expect(resolveBinary("tar", env, "win32", (f) => f === system || f.endsWith("tar.exe"))).toBe(system);
+  });
+
+  it("falls back to the plain name when Windows' tar is not there", () => {
+    expect(resolveBinary("tar", env, "win32", () => false)).toBe("tar");
+  });
+
+  it("leaves other systems alone", () => {
+    expect(resolveBinary("tar", { PATH: "/usr/bin" }, "linux", (f) => f === "/usr/bin/tar")).toBe("tar");
+  });
+});
+

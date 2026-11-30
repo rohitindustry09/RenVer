@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { resolveBinary } from "@/lib/binaries";
 import { makeTarGz, validBackupEntries, type TarEntry } from "./helpers/tar";
 import {
   adoptUploadedBackup,
@@ -40,7 +41,7 @@ function readNotes(file: string): string[] {
 
 function extract(archive: string): string {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), "renver-extract-"));
-  execFileSync("tar", ["-xzf", path.basename(archive), "-C", path.relative(path.dirname(archive), out)], { cwd: path.dirname(archive) });
+  execFileSync(resolveBinary("tar"), ["-xzf", path.basename(archive), "-C", path.relative(path.dirname(archive), out)], { cwd: path.dirname(archive) });
   return out;
 }
 
@@ -475,7 +476,7 @@ describe("restoreBackup", () => {
     fs.mkdirSync(path.dirname(bogus), { recursive: true });
     const staging = fs.mkdtempSync(path.join(os.tmpdir(), "renver-bogus-"));
     fs.writeFileSync(path.join(staging, "hello.txt"), "not a backup");
-    execFileSync("tar", ["-czf", path.basename(bogus), "-C", path.relative(path.dirname(bogus), staging), "."], { cwd: path.dirname(bogus) });
+    execFileSync(resolveBinary("tar"), ["-czf", path.basename(bogus), "-C", path.relative(path.dirname(bogus), staging), "."], { cwd: path.dirname(bogus) });
     fs.rmSync(staging, { recursive: true, force: true });
     await expect(restoreBackup({ file: bogus, dataDir })).rejects.toThrow(/not a RenVer backup/i);
     expect(readNotes(path.join(dataDir, "renver.db"))).toEqual(["alpha", "beta"]);
