@@ -215,6 +215,30 @@ export async function dockerStart(name: string): Promise<void> {
   if (code !== 0) throw new Error(`docker start failed for ${name} (exit ${code})`);
 }
 
+/** What `docker diff` reports for a running container: one line per added (A), changed (C) or deleted (D) path. */
+export async function dockerDiff(container: string): Promise<string[]> {
+  const lines: string[] = [];
+  await runStreaming(["diff", container], { onLine: (line) => line.trim() && lines.push(line.trim()) });
+  return lines;
+}
+
+/** The names of every Docker volume that exists. */
+export async function dockerVolumeNames(): Promise<Set<string>> {
+  const names = new Set<string>();
+  await runStreaming(["volume", "ls", "--format", "{{.Name}}"], { onLine: (line) => line.trim() && names.add(line.trim()) });
+  return names;
+}
+
+/** Copies the contents of a folder in a container to a folder on this machine. Returns docker's exit code. */
+export function dockerCopyOut(container: string, containerPath: string, hostDir: string): Promise<number> {
+  return runStreaming(["cp", `${container}:${containerPath}/.`, hostDir], {});
+}
+
+/** Copies the contents of a folder on this machine into a folder in a container. Returns docker's exit code. */
+export function dockerCopyIn(hostDir: string, container: string, containerPath: string): Promise<number> {
+  return runStreaming(["cp", `${hostDir}/.`, `${container}:${containerPath}`], {});
+}
+
 export async function dockerRemoveVolume(name: string): Promise<void> {
   await runStreaming(["volume", "rm", "-f", name], {});
 }

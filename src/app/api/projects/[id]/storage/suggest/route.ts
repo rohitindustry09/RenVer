@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fail, ok } from "@/lib/api";
+import { suggestFromChanges } from "@/lib/container-changes";
+import { dockerDiff } from "@/lib/docker";
 import { getProject, latestUploadId } from "@/lib/db";
 import { parseWorkdir, suggestStoragePaths } from "@/lib/storage-suggest";
 import { sourceDirFor } from "@/lib/uploads";
@@ -41,6 +43,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const uploadId = latestUploadId(project.id);
   if (!uploadId) return ok({ workdir: null, suggestions: [], warnings: [] });
   try {
+    const already = project.config.storage ?? [];
     const root = sourceDirFor(uploadId);
     const dockerfile = (() => {
       try {
@@ -50,7 +53,18 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       }
     })();
     const workdir = parseWorkdir(dockerfile);
-    return ok({ workdir, ...suggestStoragePaths(listFiles(root), workdir, project.config.storage ?? []) });
+    const fromCode = suggestStoragePaths(listFiles(root), workdir, already);
+    // What the running app has really written is the best evidence, so it comes first.
+    const fromApp = project.container && project.status === "running"
+      ? suggestFromChanges(await dockerDiff(project.container).catch(() => []), workdir, already)
+      : { suggestions: [], warnings: [] };
+    const known = new Set(fromApp.suggestions.map((s) => s.path));
+    return ok({
+      workdir,
+      isRunning: Boolean(project.container) && project.status === "running",
+      suggestions: [...fromApp.suggestions, ...fromCode.suggestions.filter((s) => !known.has(s.path))],
+      warnings: [...new Set([...fromApp.warnings, ...fromCode.warnings])],
+    });
   } catch {
     return ok({ workdir: null, suggestions: [], warnings: [] });
   }

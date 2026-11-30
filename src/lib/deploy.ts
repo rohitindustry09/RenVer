@@ -24,6 +24,7 @@ import {
   dockerPruneBuildCache,
   dockerRemoveImage,
   dockerRemoveVolume,
+  dockerVolumeNames,
   dockerRun,
   ensureNetwork,
   isPortFree,
@@ -39,6 +40,8 @@ import { joinLinkedDatabases } from "./isolation";
 export { imageTagFor };
 import { getPanelHost } from "./panel-host";
 import { appNetworkName } from "./network-names";
+import { copyIntoSavedFolders } from "./adopt-data-live";
+import { volumesToAdopt } from "./adopt-data";
 import { planDataMode, type DataModePlan } from "./data-mode";
 import { volumeName } from "./volume-name";
 import { appendLog } from "./logs";
@@ -171,6 +174,8 @@ async function buildAndStart(
   const hostPort = await allocateHostPort();
   const network = appNetworkName(project.id);
   await ensureNetwork(network);
+  const volumes = (project.config.storage ?? []).map((path) => ({ name: volumeName(project.id, path, plan.generation), path }));
+  const toAdopt = volumes.length > 0 ? volumesToAdopt(volumes, await dockerVolumeNames().catch(() => new Set<string>()), project.container, plan.isClean) : [];
   log(`Starting container on port ${hostPort}`);
   if (project.config.dns?.length) log(`Using DNS servers ${project.config.dns.join(", ")} for this app.`);
   await dockerRun({
@@ -182,11 +187,12 @@ async function buildAndStart(
     runtimeEnv: env,
     limits: effectiveLimits(getLimits(), project.config.limits),
     network,
-    volumes: (project.config.storage ?? []).map((path) => ({ name: volumeName(project.id, path, plan.generation), path })),
+    volumes,
     dns: project.config.dns,
     extraCapabilities: templateCapabilities(project.config.template),
     onLine: log,
   });
+  if (toAdopt.length > 0 && project.container) await copyIntoSavedFolders(toAdopt, project.container, container, log);
   await joinLinkedDatabases(project.id, container, log);
   onStarted(container);
 
