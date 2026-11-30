@@ -20,6 +20,7 @@ export const AUDIT_LABELS: Record<string, string> = {
   "project.unshare": "Stopped sharing a project through a tunnel",
   "project.env": "Changed environment variables",
   "project.storage": "Changed a project's saved folders",
+  "project.data-mode": "Changed whether deploys keep a project's data",
   "project.pull": "Pulled the latest code from GitHub and deployed",
   "project.dns": "Changed a project's DNS servers",
   "project.limits": "Changed a project's limits",

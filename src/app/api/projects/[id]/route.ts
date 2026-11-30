@@ -8,7 +8,7 @@ import { removeRelease, syncProxy } from "@/lib/deploy";
 import { dockerRemoveNetwork, dockerRemoveVolume } from "@/lib/docker";
 import { tunnels } from "@/lib/tunnels";
 import { setWantsShare } from "@/lib/tunnel-share";
-import { volumeName } from "@/lib/volume-name";
+import { currentVolumeName } from "@/lib/volume-name";
 import { appNetworkName } from "@/lib/network-names";
 import { readUploadSource } from "@/lib/uploads";
 import { forgetWebhookSecret, githubSourceFor } from "@/lib/webhooks";
@@ -69,7 +69,7 @@ async function handleDELETE(_request: Request, { params }: Context) {
     setWantsShare(id, false);
     if (project.container) await removeRelease(project.container);
     await dockerRemoveNetwork(appNetworkName(id)).catch(() => undefined);
-    for (const path of project.config.storage ?? []) await dockerRemoveVolume(volumeName(id, path)).catch(() => undefined);
+    for (const path of project.config.storage ?? []) await dockerRemoveVolume(currentVolumeName(id, project.config, path)).catch(() => undefined);
     deleteProject(id);
     forgetWebhookSecret(id);
     await syncProxy(() => undefined);

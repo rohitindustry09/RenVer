@@ -3,7 +3,7 @@ import { failFrom, ok } from "@/lib/api";
 import { getProject, updateProjectStorage } from "@/lib/db";
 import { dockerRemoveVolume } from "@/lib/docker";
 import { validateStoragePaths } from "@/lib/storage";
-import { volumeName } from "@/lib/volume-name";
+import { currentVolumeName } from "@/lib/volume-name";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,7 +23,7 @@ async function handlePUT(request: Request, { params }: Context) {
     const dropped = (project.config.storage ?? []).filter((p) => !checked.value.includes(p));
     updateProjectStorage(project.id, checked.value);
     if (project.status !== "running") {
-      for (const path of dropped) await dockerRemoveVolume(volumeName(project.id, path)).catch(() => undefined);
+      for (const path of dropped) await dockerRemoveVolume(currentVolumeName(project.id, project.config, path)).catch(() => undefined);
     }
     return ok({ paths: checked.value, needsRedeploy: true });
   } catch (error) {

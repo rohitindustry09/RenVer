@@ -12,6 +12,7 @@ import {
   listProjectHosts,
   updateDeploy,
   updateProject,
+  updateProjectDataGeneration,
   usedHostPorts,
   type Project,
 } from "./db";
@@ -22,6 +23,7 @@ import {
   dockerRemove,
   dockerPruneBuildCache,
   dockerRemoveImage,
+  dockerRemoveVolume,
   dockerRun,
   ensureNetwork,
   isPortFree,
@@ -37,6 +39,7 @@ import { joinLinkedDatabases } from "./isolation";
 export { imageTagFor };
 import { getPanelHost } from "./panel-host";
 import { appNetworkName } from "./network-names";
+import { planDataMode, type DataModePlan } from "./data-mode";
 import { volumeName } from "./volume-name";
 import { appendLog } from "./logs";
 import { effectiveLimits } from "./limits";
@@ -149,6 +152,7 @@ async function buildAndStart(
   project: Project,
   deployId: string,
   sourceDir: string,
+  plan: DataModePlan,
   log: Log,
   onStarted: (container: string) => void,
 ): Promise<Release> {
@@ -160,8 +164,8 @@ async function buildAndStart(
   const containerPort = prepareBuildContext(project, sourceDir, Object.keys(env));
 
   updateDeploy(deployId, "building");
-  log(`Building image ${tag}`);
-  await dockerBuild({ contextDir: sourceDir, tag, buildEnv: env, onLine: log });
+  log(plan.isClean ? `Clean deploy: building ${tag} from scratch, and the saved folders start empty.` : `Building image ${tag}`);
+  await dockerBuild({ contextDir: sourceDir, tag, buildEnv: env, isClean: plan.isClean, onLine: log });
 
   updateDeploy(deployId, "starting");
   const hostPort = await allocateHostPort();
@@ -178,7 +182,7 @@ async function buildAndStart(
     runtimeEnv: env,
     limits: effectiveLimits(getLimits(), project.config.limits),
     network,
-    volumes: (project.config.storage ?? []).map((path) => ({ name: volumeName(project.id, path), path })),
+    volumes: (project.config.storage ?? []).map((path) => ({ name: volumeName(project.id, path, plan.generation), path })),
     dns: project.config.dns,
     extraCapabilities: templateCapabilities(project.config.template),
     onLine: log,
@@ -198,11 +202,17 @@ async function finishRelease(
   deployId: string,
   release: Release,
   previous: string | null,
+  plan: DataModePlan,
   log: Log,
 ): Promise<void> {
   await syncProxy(log).catch((e: unknown) => log(`Proxy sync failed: ${String(e)}`));
   if (previous && previous !== release.container) {
     await removeRelease(previous).catch((e: unknown) => log(`Could not remove old release: ${String(e)}`));
+  }
+  if (plan.previousGeneration !== null) {
+    // A clean deploy replaced the saved data: the old copy goes once nothing can still be using it.
+    for (const path of project.config.storage ?? []) await dockerRemoveVolume(volumeName(project.id, path, plan.previousGeneration)).catch(() => undefined);
+    if ((project.config.storage ?? []).length > 0) log("Removed the saved data of the previous version (clean deploy).");
   }
   updateDeploy(deployId, "live");
   pruneUploads();
@@ -216,6 +226,7 @@ async function abandonRelease(
   deployId: string,
   container: string | null,
   previous: string | null,
+  plan: DataModePlan,
   message: string,
   log: Log,
 ): Promise<void> {
@@ -223,6 +234,11 @@ async function abandonRelease(
   if (container) {
     await containerLogs(container, log).catch(() => undefined);
     await removeRelease(container).catch(() => undefined);
+  }
+  if (plan.isClean) {
+    // The empty data this attempt created is not kept: the version that is still running keeps its own.
+    const failed = getProject(projectId);
+    for (const path of failed?.config.storage ?? []) await dockerRemoveVolume(volumeName(projectId, path, plan.generation)).catch(() => undefined);
   }
   if (getProject(projectId)) {
     updateProject(projectId, { status: previous ? "running" : "failed" });
@@ -240,22 +256,24 @@ export async function runDeploy(projectId: string, deployId: string, sourceDir: 
   }
 
   const previous = project.container;
+  const plan = planDataMode(project.config);
   let startedContainer: string | null = null;
   let release: Release;
 
   try {
     updateProject(projectId, { status: "deploying" });
-    release = await buildAndStart(project, deployId, sourceDir, log, (name) => {
+    release = await buildAndStart(project, deployId, sourceDir, plan, log, (name) => {
       startedContainer = name;
     });
     if (!getProject(projectId)) throw new Error("Project was deleted while it was deploying.");
     updateProject(projectId, { status: "running", container: release.container, hostPort: release.hostPort });
+    if (plan.isClean) updateProjectDataGeneration(projectId, plan.generation);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    await abandonRelease(projectId, deployId, startedContainer, previous, message, log);
+    await abandonRelease(projectId, deployId, startedContainer, previous, plan, message, log);
     return;
   }
 
-  await finishRelease(project, deployId, release, previous, log);
+  await finishRelease(project, deployId, release, previous, plan, log);
   await resumeShare(projectId, release.hostPort, log);
 }

@@ -2,7 +2,7 @@ import { listDatabaseRecords, listProjects } from "./db";
 import { DatabaseError } from "./databases";
 import { planCleanup, removableVolumes, type CleanupScan } from "./cleanup";
 import { readDockerDf, realDocker, type DockerRunner } from "./docker-df";
-import { volumeName } from "./volume-name";
+import { currentVolumeName } from "./volume-name";
 
 const CLEAN_TIMEOUT_MS = 10 * 60_000;
 /** Images made within this long are kept, so one that has just been built but not started yet is never removed. */
@@ -11,7 +11,7 @@ const KEEP_RECENT = "1h";
 /** Volume names RenVer still needs: every database's data volume and every saved folder of every project. */
 function referencedVolumes(): Set<string> {
   const names = new Set<string>(listDatabaseRecords().map((d) => d.volume));
-  for (const project of listProjects()) for (const path of project.config.storage ?? []) names.add(volumeName(project.id, path));
+  for (const project of listProjects()) for (const path of project.config.storage ?? []) names.add(currentVolumeName(project.id, project.config, path));
   return names;
 }
 

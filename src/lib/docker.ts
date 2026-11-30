@@ -67,10 +67,12 @@ export async function dockerBuild(opts: {
   contextDir: string;
   tag: string;
   buildEnv: Record<string, string>;
+  /** A clean build: nothing from earlier builds is reused and the base image is fetched again. */
+  isClean?: boolean;
   onLine: LineHandler;
 }): Promise<void> {
   const env = validEnv(opts.buildEnv);
-  const args = ["build", "-t", opts.tag, ...Object.keys(env).flatMap((k) => ["--build-arg", k]), "."];
+  const args = ["build", ...(opts.isClean ? ["--no-cache", "--pull"] : []), "-t", opts.tag, ...Object.keys(env).flatMap((k) => ["--build-arg", k]), "."];
   const code = await runStreaming(args, {
     cwd: opts.contextDir,
     env,
