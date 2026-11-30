@@ -82,3 +82,22 @@ describe("generateDockerfile", () => {
     ).toThrow(/node version/i);
   });
 });
+
+describe("package download patience", () => {
+  it("makes installs retry and wait longer, so a slow connection does not fail the build", () => {
+    const out = generateDockerfile(nextDetection, baseOptions)!;
+    const env = out.dockerfile.split("\n").find((line) => line.startsWith("ENV NPM_CONFIG_FETCH_RETRIES"));
+    expect(env).toBeDefined();
+    expect(env).toContain("NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT");
+    expect(env).toContain("NPM_CONFIG_FETCH_TIMEOUT");
+    expect(out.dockerfile.indexOf(env!)).toBeLessThan(out.dockerfile.indexOf("RUN pnpm install"));
+  });
+
+  it("does the same in the build stage of a static site", () => {
+    const out = generateDockerfile(viteDetection, baseOptions)!;
+    const first = out.dockerfile.indexOf("ENV NPM_CONFIG_FETCH_RETRIES");
+    expect(first).toBeGreaterThan(-1);
+    expect(first).toBeLessThan(out.dockerfile.indexOf("FROM nginx"));
+  });
+});
+

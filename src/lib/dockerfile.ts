@@ -46,6 +46,13 @@ function buildArgLines(envKeys: readonly string[]): string[] {
     .flatMap((key) => [`ARG ${key}`, `ENV ${key}=$${key}`]);
 }
 
+/**
+ * Package installs run on whatever connection the machine has. Waiting longer and trying again turns a short hiccup into a
+ * slightly slower build instead of a failed one. Fewer parallel downloads also help on a weak connection.
+ */
+const PACKAGE_NETWORK_ENV =
+  "ENV NPM_CONFIG_FETCH_RETRIES=5 NPM_CONFIG_FETCH_RETRY_MINTIMEOUT=20000 NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT=120000 NPM_CONFIG_FETCH_TIMEOUT=300000 NPM_CONFIG_MAXSOCKETS=5";
+
 function toolchainLines(det: DetectionResult): string[] {
   const needsCorepack = det.packageManager === "pnpm" || det.packageManager === "yarn";
   return needsCorepack ? ["RUN corepack enable"] : [];
@@ -66,6 +73,7 @@ function serverDockerfile(det: DetectionResult, options: DockerfileOptions): Gen
     `FROM ${baseImage(det)}`,
     "WORKDIR /app",
     "RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*",
+    PACKAGE_NETWORK_ENV,
     ...toolchainLines(det),
     ...buildArgLines(options.envKeys),
     "COPY . .",
@@ -87,6 +95,7 @@ function staticDockerfile(det: DetectionResult, options: DockerfileOptions): Gen
     ? [
         `FROM ${baseImage(det)} AS build`,
         "WORKDIR /app",
+        PACKAGE_NETWORK_ENV,
         ...toolchainLines(det),
         ...buildArgLines(options.envKeys),
         "COPY . .",

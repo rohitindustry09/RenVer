@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import net from "node:net";
 import { config } from "./config";
+import { explainBuildFailure } from "./build-failure";
 import { parseDockerStats, type ContainerStats } from "./docker-stats";
 import { getLimits } from "./runtime-settings";
 import { isReservedEnvKey } from "./validate";
@@ -12,6 +13,8 @@ const HEALTH_REQUEST_TIMEOUT_MS = 3000;
 export type LineHandler = (line: string) => void;
 
 const BUILD_TIMEOUT_MS = 20 * 60 * 1000;
+/** How many of the last build log lines are examined when a build fails. */
+const BUILD_LOG_TAIL = 200;
 const COMMAND_TIMEOUT_MS = 2 * 60 * 1000;
 const PIDS_LIMIT = "512";
 /** Containers keep only what common images (nginx, node) need to start and bind ports. */
@@ -73,13 +76,23 @@ export async function dockerBuild(opts: {
 }): Promise<void> {
   const env = validEnv(opts.buildEnv);
   const args = ["build", ...(opts.isClean ? ["--no-cache", "--pull"] : []), "-t", opts.tag, ...Object.keys(env).flatMap((k) => ["--build-arg", k]), "."];
+  // The last part of the log is kept, to tell the person why it failed when the reason is a known one.
+  const tail: string[] = [];
   const code = await runStreaming(args, {
     cwd: opts.contextDir,
     env,
-    onLine: opts.onLine,
+    onLine: (line) => {
+      tail.push(line);
+      if (tail.length > BUILD_LOG_TAIL) tail.shift();
+      opts.onLine(line);
+    },
     timeoutMs: BUILD_TIMEOUT_MS,
   });
-  if (code !== 0) throw new Error(`docker build failed (exit ${code})`);
+  if (code !== 0) {
+    const hint = explainBuildFailure(tail);
+    if (hint) opts.onLine(`What happened: ${hint}`);
+    throw new Error(`docker build failed (exit ${code})${hint ? `. ${hint}` : ""}`);
+  }
 }
 
 export async function dockerRun(opts: {
