@@ -30,6 +30,12 @@ describe("explainBuildFailure", () => {
     expect(hint).toContain("--legacy-peer-deps");
   });
 
+  it("explains a build that ran into the time limit, and says that what was downloaded is kept", () => {
+    const hint = explainBuildFailure(log("#4 sha256:87aaee 24MB / 56MB 280.0s", "docker build timed out after 2400s"));
+    expect(hint).toMatch(/too long|time limit/i);
+    expect(hint).toMatch(/kept|again/i);
+  });
+
   it("says nothing when it does not recognise the failure", () => {
     expect(explainBuildFailure(log("error TS2304: Cannot find name 'foo'"))).toBeNull();
     expect(explainBuildFailure([])).toBeNull();

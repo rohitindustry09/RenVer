@@ -12,7 +12,8 @@ const HEALTH_REQUEST_TIMEOUT_MS = 3000;
 
 export type LineHandler = (line: string) => void;
 
-const BUILD_TIMEOUT_MS = 20 * 60 * 1000;
+/** A build can be slow on a weak connection (the base image alone can take many minutes), so it gets a generous limit. */
+const BUILD_TIMEOUT_MS = 40 * 60 * 1000;
 /** How many of the last build log lines are examined when a build fails. */
 const BUILD_LOG_TAIL = 200;
 const COMMAND_TIMEOUT_MS = 2 * 60 * 1000;

@@ -16,6 +16,10 @@ const RULES: Rule[] = [
     hint: "The build ran out of memory. Close other programs, or give Docker more memory (Docker Desktop, Settings, Resources), then deploy again.",
   },
   {
+    test: /docker build timed out after/i,
+    hint: "The build took longer than its time limit, usually because downloads were very slow. What was already downloaded is kept, so deploy again and it carries on from there. A faster connection, or Docker DNS and registry mirror settings, speeds it up.",
+  },
+  {
     test: /ERESOLVE/,
     hint: "The project's packages conflict with each other (peer dependencies). In Build and Output Settings, change the install command to: npm ci --legacy-peer-deps",
   },
