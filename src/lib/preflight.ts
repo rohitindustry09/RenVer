@@ -9,6 +9,8 @@ export interface ToolVersions {
   node: string | null;
   /** Optional: only needed to share a project through a Cloudflare quick tunnel. */
   cloudflared?: string | null;
+  /** Optional: runs AI models on this machine for the apps (see the Local AI page). */
+  ollama?: string | null;
 }
 
 export interface SystemInfo {
@@ -43,7 +45,7 @@ const RECOMMENDED_MEM_MB = 2048;
 const MIN_DISK_GB = 5;
 const RECOMMENDED_DISK_GB = 20;
 /** Tools that are offered in Setup but never block it, and are left out of the automatic install list. */
-const OPTIONAL_TOOLS: readonly string[] = ["cloudflared"];
+const OPTIONAL_TOOLS: readonly string[] = ["cloudflared", "ollama"];
 const REQUIRED_PORTS = [80, 443];
 const MIN_UBUNTU_MAJOR = 22;
 const MIN_DEBIAN_MAJOR = 12;
@@ -162,6 +164,7 @@ export function evaluate(info: SystemInfo, options: { caddyRunning?: boolean } =
     checkTool("git", "Git", info.tools.git),
     checkTool("node", "Node.js", info.tools.node),
     checkTool("cloudflared", "Cloudflared", info.tools.cloudflared ?? null),
+    checkTool("ollama", "Ollama", info.tools.ollama ?? null),
     checkPorts(info, options.caddyRunning ?? false),
   ];
 }

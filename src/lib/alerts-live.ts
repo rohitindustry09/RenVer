@@ -2,6 +2,7 @@ import { computeAlerts, type Alert } from "./alerts";
 import { listBackups } from "./backup";
 import { config } from "./config";
 import { listDatabaseRecords, listDomains, listProjects } from "./db";
+import { ollamaClient } from "./ollama-live";
 import { adminPassword, adminUsername } from "./login";
 import { secretWarnings, type SecretWarning } from "./secret-checks";
 import { collectUsage } from "./usage";
@@ -16,9 +17,12 @@ export function currentSecretWarnings(): SecretWarning[] {
 }
 
 /** The alerts for right now, worked out from what RenVer currently knows. */
-export function collectAlerts(): Alert[] {
+export async function collectAlerts(): Promise<Alert[]> {
   const usage = collectUsage();
   const newestBackup = listBackups(config.dataDir)[0];
+  const aiProjects = listProjects().filter((p) => p.config.ollama?.enabled);
+  // Only asks Ollama when some app depends on it, so the alerts stay quick for everyone else.
+  const aiProjectsWithoutOllama = aiProjects.length > 0 && !(await ollamaClient.version()).running ? aiProjects.map((p) => p.name) : [];
   return computeAlerts({
     now: new Date(),
     projects: listProjects().map((p) => ({ id: p.id, name: p.name, status: p.status })),
@@ -28,5 +32,6 @@ export function collectAlerts(): Alert[] {
     disk: usage.disk,
     lastBackupAt: newestBackup?.createdAt ?? null,
     secretWarnings: currentSecretWarnings(),
+    aiProjectsWithoutOllama,
   });
 }

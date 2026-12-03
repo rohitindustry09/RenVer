@@ -112,4 +112,15 @@ describe("computeAlerts secret warnings", () => {
     expect(alerts).toHaveLength(1);
     expect(alerts[0]).toMatchObject({ id: "secret-password-short", severity: "warning", href: "/settings" });
   });
+
+  it("warns when apps use local AI but Ollama is not running", () => {
+    const alerts = computeAlerts({ ...healthy, aiProjectsWithoutOllama: ["Shop", "Blog"] });
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toMatchObject({ id: "ollama-down", severity: "warning", href: "/ai" });
+    expect(alerts[0]!.detail).toContain("Shop, Blog");
+  });
+
+  it("says nothing about Ollama when no app uses it", () => {
+    expect(computeAlerts({ ...healthy, aiProjectsWithoutOllama: [] })).toEqual([]);
+  });
 });

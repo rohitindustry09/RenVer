@@ -34,7 +34,7 @@ describe("getInstallPlan", () => {
   });
 
   it("maps every tool on Windows", () => {
-    const ids = { caddy: "CaddyServer.Caddy", git: "Git.Git", node: "OpenJS.NodeJS.LTS", docker: "Docker.DockerDesktop", cloudflared: "Cloudflare.cloudflared" };
+    const ids = { caddy: "CaddyServer.Caddy", git: "Git.Git", node: "OpenJS.NodeJS.LTS", docker: "Docker.DockerDesktop", cloudflared: "Cloudflare.cloudflared", ollama: "Ollama.Ollama" };
     for (const tool of INSTALLABLE_TOOLS) {
       const result = getInstallPlan(tool, "win32", false);
       expect(result.ok && result.plan.steps[0]!.args).toContain(ids[tool]);
@@ -67,3 +67,30 @@ describe("getInstallPlan", () => {
     expect(getInstallPlan("git", "freebsd", true).ok).toBe(false);
   });
 });
+
+describe("installing Ollama", () => {
+  it("uses winget on Windows and Homebrew on macOS", () => {
+    const win = getInstallPlan("ollama", "win32", false);
+    expect(win.ok && win.plan.description).toBe("winget install Ollama.Ollama");
+    const mac = getInstallPlan("ollama", "darwin", false);
+    expect(mac.ok && mac.plan.steps[0]!.args).toEqual(["install", "ollama"]);
+  });
+
+  it("on Linux downloads to a temporary file, tests the archive, unpacks it and checks the runner folder", () => {
+    const result = getInstallPlan("ollama", "linux", true);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const script = result.plan.steps[0]!.args.join(" ");
+    expect(script).toContain("mktemp");
+    expect(script).toContain("https://ollama.com/download/ollama-linux-");
+    expect(script.indexOf("zstd -t")).toBeGreaterThan(script.indexOf("curl"));
+    expect(script.indexOf("tar -I zstd")).toBeGreaterThan(script.indexOf("zstd -t"));
+    expect(script).toContain("/usr/lib/ollama");
+    expect(script).toContain("set -e");
+  });
+
+  it("needs root on Linux", () => {
+    expect(getInstallPlan("ollama", "linux", false).ok).toBe(false);
+  });
+});
+

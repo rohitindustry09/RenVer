@@ -8,7 +8,29 @@ type Exists = (file: string) => boolean;
  * Known install folders to try when a tool was installed after the panel started,
  * because a running process never sees PATH changes made by an installer.
  */
+/** Where Ollama's installers put it, for when it is not on the PATH of a program that was started earlier. */
+function ollamaCandidates(platform: string, env: Env): string[] {
+  if (platform === "win32") {
+    return [
+      env.LOCALAPPDATA ? path.win32.join(env.LOCALAPPDATA, "Programs", "Ollama", "ollama.exe") : null,
+      env.ProgramFiles ? path.win32.join(env.ProgramFiles, "Ollama", "ollama.exe") : null,
+    ].filter((c): c is string => c !== null);
+  }
+  if (platform === "darwin") return ["/opt/homebrew/bin/ollama", "/usr/local/bin/ollama", "/Applications/Ollama.app/Contents/Resources/ollama"];
+  return ["/usr/local/bin/ollama", "/usr/bin/ollama"];
+}
+
+/** OLLAMA_PATH may name the program itself or the folder that holds it. */
+function ollamaFromSetting(setting: string, platform: string, exists: Exists): string | null {
+  const flavour = platform === "win32" ? path.win32 : path.posix;
+  const exe = platform === "win32" ? "ollama.exe" : "ollama";
+  const isFile = flavour.basename(setting).toLowerCase() === exe;
+  const candidate = isFile ? setting : flavour.join(setting, exe);
+  return exists(candidate) ? candidate : null;
+}
+
 export function binaryCandidates(name: string, platform: string, env: Env): string[] {
+  if (name === "ollama") return ollamaCandidates(platform, env);
   if (platform !== "win32") return [];
   const exe = `${name}.exe`;
   const candidates: (string | null)[] = [
@@ -71,6 +93,10 @@ export function resolveBinary(
     return exists(system) ? system : name;
   }
   if (isOnPath(name, platform, env, exists)) return name;
+  if (name === "ollama" && env.OLLAMA_PATH) {
+    const chosen = ollamaFromSetting(env.OLLAMA_PATH, platform, exists);
+    if (chosen) return chosen;
+  }
   const known = binaryCandidates(name, platform, env).find(exists);
   if (known) return known;
   return (platform === "win32" ? wingetPackageBinary(name, env, exists, readdir) : null) ?? name;

@@ -26,13 +26,14 @@ function firstVersion(text: string | null): string | null {
 }
 
 async function collectTools(): Promise<ToolVersions> {
-  const [docker, dockerInfo, compose, caddy, git, cloudflared] = await Promise.all([
+  const [docker, dockerInfo, compose, caddy, git, cloudflared, ollama] = await Promise.all([
     commandOutput("docker", ["--version"]),
     commandOutput("docker", ["info", "--format", "{{.ServerVersion}}"]),
     commandOutput("docker", ["compose", "version"]),
     commandOutput("caddy", ["version"]),
     commandOutput("git", ["--version"]),
     commandOutput("cloudflared", ["--version"]),
+    commandOutput("ollama", ["--version"]),
   ]);
   return {
     docker: firstVersion(docker),
@@ -42,6 +43,7 @@ async function collectTools(): Promise<ToolVersions> {
     git: firstVersion(git),
     node: process.versions.node,
     cloudflared: firstVersion(cloudflared),
+    ollama: firstVersion(ollama),
   };
 }
 

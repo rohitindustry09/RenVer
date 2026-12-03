@@ -3,6 +3,7 @@ import net from "node:net";
 import { config } from "./config";
 import { explainBuildFailure } from "./build-failure";
 import { parseDockerStats, type ContainerStats } from "./docker-stats";
+import { hostGatewayArgs } from "./ollama-env";
 import { getLimits } from "./runtime-settings";
 import { isReservedEnvKey } from "./validate";
 
@@ -131,6 +132,7 @@ export async function dockerRun(opts: {
     ...[...KEPT_CAPABILITIES, ...(opts.extraCapabilities ?? [])].flatMap((cap) => ["--cap-add", cap]),
     ...(opts.volumes ?? []).flatMap((v) => ["-v", `${v.name}:${v.path}`]),
     ...(opts.dns ?? []).flatMap((server) => ["--dns", server]),
+    ...hostGatewayArgs(process.platform),
     "-p", `${config.publishApps ? "0.0.0.0" : "127.0.0.1"}:${opts.hostPort}:${opts.containerPort}`,
     ...Object.keys(env).flatMap((k) => ["-e", k]),
     opts.tag,

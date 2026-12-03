@@ -41,7 +41,7 @@ function previouslySent(): string[] {
 export async function notifyNewAlerts(): Promise<number> {
   const target = getNotifyUrl();
   if (!target) return 0;
-  const { fresh, activeIds } = diffAlerts(previouslySent(), collectAlerts());
+  const { fresh, activeIds } = diffAlerts(previouslySent(), await collectAlerts());
   if (fresh.length > 0) await sendNotification(target, formatAlertMessage(fresh));
   setSetting(SENT_KEY, JSON.stringify(activeIds));
   return fresh.length;

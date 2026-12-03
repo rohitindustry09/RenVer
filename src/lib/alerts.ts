@@ -20,6 +20,8 @@ export interface AlertInput {
   lastBackupAt: Date | null;
   /** Weak or reused secrets (messages only, never the secrets themselves). */
   secretWarnings?: { id: string; message: string }[];
+  /** Names of the projects that use local AI (Ollama) while Ollama is not running. Empty when all is well. */
+  aiProjectsWithoutOllama?: string[];
 }
 
 const MEMORY_WARN_RATIO = 0.9;
@@ -132,6 +134,17 @@ export function computeAlerts(input: AlertInput): Alert[] {
 
   for (const warning of input.secretWarnings ?? []) {
     alerts.push({ id: `secret-${warning.id}`, severity: "warning", title: "Weak or reused secret", detail: warning.message, href: "/settings" });
+  }
+
+  const stranded = input.aiProjectsWithoutOllama ?? [];
+  if (stranded.length > 0) {
+    alerts.push({
+      id: "ollama-down",
+      severity: "warning",
+      title: "Local AI (Ollama) is not running",
+      detail: `${stranded.join(", ")} use${stranded.length === 1 ? "s" : ""} it and cannot reach a model. Start it on the Local AI page.`,
+      href: "/ai",
+    });
   }
 
   return alerts.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);

@@ -79,3 +79,38 @@ describe("resolveBinary for tar on Windows", () => {
   });
 });
 
+describe("resolveBinary for ollama", () => {
+  const win = {
+    PATH: "C:\\Tools",
+    LOCALAPPDATA: "C:\\Users\\me\\AppData\\Local",
+    ProgramFiles: "C:\\Program Files",
+  };
+  const local = "C:\\Users\\me\\AppData\\Local\\Programs\\Ollama\\ollama.exe";
+  const programFiles = "C:\\Program Files\\Ollama\\ollama.exe";
+
+  it("uses the command from PATH first", () => {
+    expect(resolveBinary("ollama", { ...win, OLLAMA_PATH: "D:\\x\\ollama.exe" }, "win32", (f) => f === "C:\\Tools\\ollama.exe" || f === local)).toBe("ollama");
+  });
+
+  it("then the path in OLLAMA_PATH, whether it names the file or its folder", () => {
+    const file = "D:\\ai\\ollama.exe";
+    expect(resolveBinary("ollama", { ...win, OLLAMA_PATH: file }, "win32", (f) => f === file || f === local)).toBe(file);
+    expect(resolveBinary("ollama", { ...win, OLLAMA_PATH: "D:\\ai" }, "win32", (f) => f === file)).toBe(file);
+  });
+
+  it("then the standard Windows folders, the per-user one before Program Files", () => {
+    expect(resolveBinary("ollama", win, "win32", (f) => f === local || f === programFiles)).toBe(local);
+    expect(resolveBinary("ollama", win, "win32", (f) => f === programFiles)).toBe(programFiles);
+  });
+
+  it("finds Homebrew's folder on macOS and /usr/local/bin on Linux", () => {
+    expect(resolveBinary("ollama", { PATH: "/usr/bin" }, "darwin", (f) => f === "/opt/homebrew/bin/ollama")).toBe("/opt/homebrew/bin/ollama");
+    expect(resolveBinary("ollama", { PATH: "/bin" }, "linux", (f) => f === "/usr/local/bin/ollama")).toBe("/usr/local/bin/ollama");
+  });
+
+  it("falls back to the plain name so the caller gets a clear 'not found'", () => {
+    expect(resolveBinary("ollama", win, "win32", () => false)).toBe("ollama");
+    expect(resolveBinary("ollama", { PATH: "/bin" }, "linux", () => false)).toBe("ollama");
+  });
+});
+

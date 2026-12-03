@@ -1,5 +1,6 @@
 import { isSameOrigin, parseBasicAuth } from "./auth";
 import { isIpAllowed, parseAllowList, type AllowRule } from "./ip-allow";
+import { isOpenAiStatusRequest } from "./ollama-access";
 import { LOGIN_COOKIE, LOGIN_PAGE, LOGIN_PURPOSE, adminPassword, adminUsername, credentialsMatch, loginKey, isLoginExempt } from "./login";
 import { clientKey, createFailureLimiter } from "./rate-limit";
 import { verifySessionToken } from "./session-token";
@@ -82,6 +83,9 @@ export async function guardRequest(request: Request, epoch = ""): Promise<Respon
   if (!isSameOrigin(request.method, request.headers)) {
     return new Response("Cross-site request blocked", { status: 403 });
   }
+
+  // Apps on this machine read whether local AI is ready without a login (the answer holds nothing sensitive).
+  if (isOpenAiStatusRequest(request.method, new URL(request.url).pathname, request.headers)) return null;
 
   const password = adminPassword();
   if (!password) {

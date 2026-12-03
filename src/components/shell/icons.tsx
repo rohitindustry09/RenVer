@@ -42,6 +42,13 @@ export const DatabasesIcon = (p: IconProps) => (
   </Icon>
 );
 
+export const AiIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="3.5" y="3.5" width="9" height="9" rx="1.75" />
+    <path d="M6 1.75v1.75M10 1.75v1.75M6 12.5v1.75M10 12.5v1.75M1.75 6h1.75M1.75 10h1.75M12.5 6h1.75M12.5 10h1.75M6.5 8h3" />
+  </Icon>
+);
+
 export const SettingsIcon = (p: IconProps) => (
   <Icon {...p}>
     <circle cx="8" cy="8" r="2.25" />

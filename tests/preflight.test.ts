@@ -17,6 +17,7 @@ const goodLinux: SystemInfo = {
     git: "2.43.0",
     node: "22.4.0",
     cloudflared: "2025.8.1",
+    ollama: "0.5.0",
   },
   portsInUse: [],
 };
@@ -37,6 +38,29 @@ describe("cloudflared (optional)", () => {
     const summary = summarize(evaluate(withoutIt));
     expect(summary.canInstall).toBe(true);
     expect(summary.toInstall).not.toContain("cloudflared");
+  });
+});
+
+describe("ollama (optional)", () => {
+  const without: SystemInfo = { ...goodLinux, tools: { ...goodLinux.tools, ollama: null } };
+
+  it("is offered for install when missing, and shows its version when present", () => {
+    expect(find(without, "ollama")).toMatchObject({ status: "missing", fixable: true });
+    expect(find(goodLinux, "ollama")).toMatchObject({ status: "ok" });
+    expect(find(goodLinux, "ollama").message).toContain("0.5.0");
+  });
+
+  it("never blocks Setup or joins the automatic install list", () => {
+    const summary = summarize(evaluate(without));
+    expect(summary.canInstall).toBe(true);
+    expect(summary.toInstall).not.toContain("ollama");
+    expect(summary.failures).toEqual([]);
+  });
+
+  it("is simply absent from the picture when the system check does not know about it", () => {
+    const old: SystemInfo = { ...goodLinux, tools: { ...goodLinux.tools } };
+    delete (old.tools as { ollama?: string | null }).ollama;
+    expect(summarize(evaluate(old)).canInstall).toBe(true);
   });
 });
 

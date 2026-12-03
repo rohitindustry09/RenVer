@@ -33,6 +33,7 @@ import { imageTagFor } from "./image-tag";
 import { afterStart } from "./deploy-hooks";
 import { templateCapabilities, templateEnv } from "./wordpress-env";
 import { joinLinkedDatabases } from "./isolation";
+import { projectAiEnv } from "./ollama-live";
 
 export { imageTagFor };
 import { getPanelHost } from "./panel-host";
@@ -168,6 +169,9 @@ async function buildAndStart(
   const network = appNetworkName(project.id);
   await ensureNetwork(network);
   log(`Starting container on port ${hostPort}`);
+  const aiEnv = await projectAiEnv(project);
+  if (Object.keys(aiEnv).length > 0) log(`Local AI (Ollama) is on for this app: it gets OLLAMA_URL, OLLAMA_MODEL (${aiEnv.OLLAMA_MODEL}) and OLLAMA_AVAILABLE.`);
+  else if (project.config.ollama?.enabled) log("Local AI is switched on for this app, but Ollama is not installed, not running or has no model, so no OLLAMA_* variables were set. Fix that on the Local AI page and redeploy.");
   if (project.config.dns?.length) log(`Using DNS servers ${project.config.dns.join(", ")} for this app.`);
   await dockerRun({
     name: container,
@@ -175,7 +179,7 @@ async function buildAndStart(
     hostPort,
     containerPort,
     projectId: project.id,
-    runtimeEnv: env,
+    runtimeEnv: { ...env, ...aiEnv },
     limits: effectiveLimits(getLimits(), project.config.limits),
     network,
     volumes: (project.config.storage ?? []).map((path) => ({ name: volumeName(project.id, path), path })),

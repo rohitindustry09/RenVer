@@ -126,6 +126,42 @@ Good to know:
 - RenVer does not send email, so WordPress password-reset mails need an SMTP plugin.
 - Deleting the website leaves its database; remove it on the Databases page.
 
+## Local AI (Ollama, optional)
+
+Ollama runs AI models on this computer, free and private. RenVer treats it as optional: nothing breaks, blocks or nags when it is not installed.
+
+**Set it up.** Open **Local AI** in the sidebar (or the Setup page). *Install Ollama* runs `winget` on Windows, `brew` on macOS and the official archive on Linux, with live output and a Cancel button. The page then shows the version and path it found (by running `ollama --version`, never guessed), whether the server is running, your models, and free memory and disk. Start the server with the button; download a model (it runs the real `ollama pull` and shows percent, size, speed and time left, and keeps going if you reload the page).
+
+**Pick a model that fits.** Use the smallest that is good enough. On a computer with 8 GB of memory and no graphics card, start with `gemma3:270m`, `gemma3:1b`, `qwen2.5:0.5b` or `llama3.2:1b`. The page warns when a model needs more memory than is free. RenVer keeps the model loaded for an hour (`keep_alive`), warms the default one when it starts Ollama, and starts Ollama with `OLLAMA_MAX_LOADED_MODELS=1` and `OLLAMA_NUM_PARALLEL=1`.
+
+**Use it from an app.** On the project's **Runtime** tab switch on *Use local AI (Ollama)* and optionally pick a model. On the next deploy the container gets:
+
+| Variable | Value |
+|---|---|
+| `OLLAMA_URL` | `http://host.docker.internal:11434` |
+| `OLLAMA_MODEL` | the app's model, else the default model |
+| `OLLAMA_AVAILABLE` | `true` |
+
+When it is off, or Ollama is not installed or running at deploy time, none of them are set, so `if (process.env.OLLAMA_URL)` is a safe check. Example:
+
+```js
+const reply = await fetch(`${process.env.OLLAMA_URL}/api/chat`, {
+  method: "POST",
+  body: JSON.stringify({ model: process.env.OLLAMA_MODEL, stream: false, messages: [{ role: "user", content: "Hello" }] }),
+}).then((r) => r.json());
+```
+
+`GET /api/ai/status` returns `{ installed, running, url, defaultModel, models }` for apps that want to check first. It needs no login but only answers requests that come from this machine or a Docker container (not through Caddy or a tunnel), holds no paths or keys, and allows 60 calls a minute.
+
+**Security: never expose port 11434 to the internet.** Anyone who can reach it can use your models and your computer's power. RenVer starts Ollama listening on `127.0.0.1` (Windows, macOS, where Docker Desktop reaches it as `host.docker.internal`) or on the Docker bridge address (Linux, usually `172.17.0.1`), never on `0.0.0.0`, and never puts it behind Caddy or a tunnel. On Linux RenVer adds `--add-host=host.docker.internal:host-gateway` to app containers. If you start Ollama yourself, set `OLLAMA_HOST` to the same address (for example `OLLAMA_HOST=172.17.0.1:11434` on Linux), not `0.0.0.0`.
+
+**Things to do by hand.**
+- *Windows:* if apps cannot reach Ollama, allow inbound TCP 11434 from the Docker network in Windows Defender Firewall (private networks only), and keep Docker Desktop's *host networking* defaults.
+- *Linux:* make sure the Docker bridge (`docker0`) exists and that port 11434 is not open to the internet in your firewall.
+- *Ollama desktop app:* it can restart the server on its own address (`127.0.0.1` only). Quit it, then use **Start server** on the Local AI page, if containers cannot connect on Linux.
+
+**Backups.** Model files live in `~/.ollama` (or `OLLAMA_MODELS`) and are **not** in RenVer backups; download them again after moving machines. Only your choices are saved: the default model and each app's switch and model. If Ollama stops while apps use it, RenVer raises an alert.
+
 ## 3. Before you rely on it
 
 - **Test one real domain first.** Deploy a small app on a spare subdomain and check that `https://` works and the certificate is valid. Everything on `*.localhost` runs without certificates, so only a real domain proves this part.

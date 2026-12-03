@@ -9,7 +9,7 @@ import type { UpdateCheck } from "@/lib/update-check";
 import { useProjects } from "@/hooks/useProjects";
 import { prefetchRoute } from "@/lib/client-cache";
 import { Logo } from "../Logo";
-import { DatabasesIcon, DeploymentsIcon, DomainsIcon, ProjectsIcon, SearchIcon, SetupIcon, SettingsIcon, ChevronIcon, SignOutIcon } from "./icons";
+import { AiIcon, DatabasesIcon, DeploymentsIcon, DomainsIcon, ProjectsIcon, SearchIcon, SetupIcon, SettingsIcon, ChevronIcon, SignOutIcon } from "./icons";
 
 interface NavEntry {
   href: string;
@@ -27,6 +27,7 @@ const NAV_GROUPS: NavEntry[][] = [
   [
     { href: "/domains", label: "Domains", icon: <DomainsIcon /> },
     { href: "/databases", label: "Databases", icon: <DatabasesIcon /> },
+    { href: "/ai", label: "Local AI", icon: <AiIcon /> },
   ],
   [{ href: "/settings", label: "Settings", icon: <SettingsIcon /> }],
 ];

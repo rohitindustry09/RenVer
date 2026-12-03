@@ -1,4 +1,4 @@
-export const INSTALLABLE_TOOLS = ["caddy", "git", "node", "docker", "cloudflared"] as const;
+export const INSTALLABLE_TOOLS = ["caddy", "git", "node", "docker", "cloudflared", "ollama"] as const;
 export type InstallableTool = (typeof INSTALLABLE_TOOLS)[number];
 
 export interface InstallStep {
@@ -25,6 +25,7 @@ const WINGET_IDS: Record<InstallableTool, string> = {
   node: "OpenJS.NodeJS.LTS",
   docker: "Docker.DockerDesktop",
   cloudflared: "Cloudflare.cloudflared",
+  ollama: "Ollama.Ollama",
 };
 
 const BREW_ARGS: Record<InstallableTool, string[]> = {
@@ -33,6 +34,7 @@ const BREW_ARGS: Record<InstallableTool, string[]> = {
   node: ["install", "node"],
   docker: ["install", "--cask", "docker"],
   cloudflared: ["install", "cloudflared"],
+  ollama: ["install", "ollama"],
 };
 
 /** Constant scripts only: nothing user-supplied is ever interpolated into these. */
@@ -56,6 +58,19 @@ const LINUX_SCRIPTS: Record<InstallableTool, string> = {
     "apt-get install -y caddy",
     "systemctl disable --now caddy || true",
   ].join(" && "),
+  // Ollama: the archive goes to a temporary file first and is tested (a cut-off download once left a working command with a
+  // missing runner), then unpacked, and the runner folder is checked. Running this again repairs a broken install.
+  ollama: [
+    "set -e",
+    'case "$(uname -m)" in x86_64|amd64) arch=amd64;; aarch64|arm64) arch=arm64;; *) echo "Unsupported CPU: $(uname -m)" >&2; exit 1;; esac',
+    "command -v zstd >/dev/null 2>&1 || (apt-get update -y && apt-get install -y zstd)",
+    'tmp=$(mktemp /tmp/renver-ollama.XXXXXX)',
+    "trap 'rm -f \"$tmp\"' EXIT",
+    'curl -fL --retry 3 --retry-delay 5 -o "$tmp" "https://ollama.com/download/ollama-linux-$arch.tar.zst"',
+    'zstd -t "$tmp"',
+    'tar -I zstd -xf "$tmp" -C /usr',
+    'test -x /usr/bin/ollama && test -d /usr/lib/ollama || { echo "The Ollama runner is missing after unpacking (/usr/lib/ollama). Run Repair." >&2; exit 1; }',
+  ].join("\n"),
 };
 
 export function isInstallableTool(value: string): value is InstallableTool {

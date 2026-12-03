@@ -23,6 +23,7 @@ Running it on a server, starting it at boot, HTTPS and what to check before you 
 - **Databases:** PostgreSQL, MySQL or MariaDB next to your apps, with generated credentials and one-click linking to a project.
 - **Safe to run:** apps are limited in memory and CPU, restarted if they crash, and rolled back by redeploying an older version.
 - **Backups:** every backup holds RenVer's settings and the data inside your databases; a full backup also keeps project sources. Restore brings everything back paused.
+- **Local AI (optional):** install [Ollama](https://ollama.com) from the Setup or **Local AI** page, download a small model, and switch on "Use local AI" for an app. It then gets `OLLAMA_URL`, `OLLAMA_MODEL` and `OLLAMA_AVAILABLE` on its next deploy. See [Local AI](docs/DEPLOY.md#local-ai-ollama-optional).
 - **Operations:** pause, resume and restart apps, live logs and usage, alerts to Discord, Slack or Telegram, and auto-deploy on every GitHub push.
 
 ## Settings (environment variables)

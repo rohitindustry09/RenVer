@@ -12,6 +12,7 @@ const PAGES: Command[] = [
   { id: "page-new", label: "New project", hint: "Import from GitHub or upload a zip", href: "/new", group: "Pages" },
   { id: "page-deployments", label: "Deployments", hint: "Every build", href: "/deployments", group: "Pages" },
   { id: "page-domains", label: "Domains", hint: "Add and verify domains", href: "/domains", group: "Pages" },
+  { id: "page-ai", label: "Local AI", hint: "Ollama models for your apps", href: "/ai", group: "Pages" },
   { id: "page-databases", label: "Databases", hint: "PostgreSQL, MySQL, MariaDB", href: "/databases", group: "Pages" },
   { id: "page-settings", label: "Settings", hint: "Resources, backups, theme", href: "/settings", group: "Pages" },
   { id: "page-setup", label: "Setup", hint: "Docker, Caddy, Git, Node.js", href: "/setup", group: "Pages" },

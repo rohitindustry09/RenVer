@@ -19,6 +19,8 @@ export interface ProjectConfig {
   storage?: string[];
   /** DNS servers this app's container uses instead of the server's own; empty or missing means the server's. */
   dns?: string[];
+  /** Local AI (Ollama) for this app. Only these settings are saved and backed up, never the models themselves. */
+  ollama?: { enabled: boolean; model?: string | null };
   /** Set when RenVer built the project from one of its own templates (see wordpress-site.ts), not from the person's code. */
   template?: "wordpress";
   kind: "server" | "static";
@@ -326,6 +328,14 @@ export function updateProjectDns(id: string, servers: string[]): void {
   const current = getProject(id);
   if (!current) return;
   const next: ProjectConfig = { ...current.config, dns: servers };
+  open().prepare("UPDATE projects SET config = ? WHERE id = ?").run(JSON.stringify(next), id);
+}
+
+/** Saves whether this app uses local AI and which model it prefers (null follows the default). */
+export function updateProjectOllama(id: string, ollama: { enabled: boolean; model: string | null }): void {
+  const current = getProject(id);
+  if (!current) return;
+  const next: ProjectConfig = { ...current.config, ollama };
   open().prepare("UPDATE projects SET config = ? WHERE id = ?").run(JSON.stringify(next), id);
 }
 

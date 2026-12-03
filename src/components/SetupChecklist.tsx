@@ -15,6 +15,7 @@ const REQUIREMENT_COPY: Record<string, { title: string; description: string }> =
   caddy: { title: "Caddy", description: "Routes each subdomain to its app and issues HTTPS." },
   git: { title: "Git", description: "Clones projects from GitHub." },
   node: { title: "Node.js", description: "Runs the RenVer panel itself." },
+  ollama: { title: "Ollama (local AI)", description: "Optional. Runs AI models on this computer for your apps, free. Manual install: ollama.com/download." },
   cloudflared: { title: "Cloudflared", description: "Optional. Lets you share a project on a temporary public address, even from a home computer." },
 };
 
