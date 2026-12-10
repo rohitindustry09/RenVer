@@ -22,6 +22,10 @@ export interface AlertInput {
   secretWarnings?: { id: string; message: string }[];
   /** Names of the projects that use local AI (Ollama) while Ollama is not running. Empty when all is well. */
   aiProjectsWithoutOllama?: string[];
+  /** The machine RenVer runs on: how much memory is really free right now, and whether it is waiting for a restart. */
+  host?: { freeMB: number; totalMB: number; rebootPending: boolean };
+  /** How much memory each running app uses now, against the limit it was given. */
+  appMemory?: { id: string; name: string; usedMB: number; limitMB: number }[];
 }
 
 const MEMORY_WARN_RATIO = 0.9;
@@ -30,6 +34,12 @@ const DISK_WARN_FREE_BYTES = 2 * 1024 ** 3;
 const STALE_BACKUP_HOURS = 48;
 const MB_PER_GB = 1024;
 const HOURS_PER_DAY = 24;
+const HOST_FREE_WARN_RATIO = 0.1;
+const HOST_FREE_WARN_MB = 512;
+const HOST_FREE_ERROR_RATIO = 0.05;
+const HOST_FREE_ERROR_MB = 256;
+const APP_MEMORY_WARN_RATIO = 0.9;
+const PERCENT = 100;
 const SEVERITY_ORDER: Record<AlertSeverity, number> = { error: 0, warning: 1, info: 2 };
 
 const gb = (mb: number): string => `${(mb / MB_PER_GB).toFixed(1)} GB`;
@@ -134,6 +144,39 @@ export function computeAlerts(input: AlertInput): Alert[] {
 
   for (const warning of input.secretWarnings ?? []) {
     alerts.push({ id: `secret-${warning.id}`, severity: "warning", title: "Weak or reused secret", detail: warning.message, href: "/settings" });
+  }
+
+  if (input.host) {
+    const { freeMB, totalMB, rebootPending } = input.host;
+    const isCritical = freeMB < Math.max(HOST_FREE_ERROR_MB, totalMB * HOST_FREE_ERROR_RATIO);
+    if (isCritical || freeMB < Math.max(HOST_FREE_WARN_MB, totalMB * HOST_FREE_WARN_RATIO)) {
+      alerts.push({
+        id: "host-memory-low",
+        severity: isCritical ? "error" : "warning",
+        title: "This machine is running out of memory",
+        detail: `Only ${gb(freeMB)} of ${gb(totalMB)} is free. Everything slows down and apps can get stuck. Close programs you do not need, lower app memory limits, or restart the machine.`,
+      });
+    }
+    if (rebootPending) {
+      alerts.push({
+        id: "reboot-pending",
+        severity: "warning",
+        title: "This machine needs a restart",
+        detail: "Windows is waiting for a restart to finish an update. Restart it when apps can be paused for a minute.",
+      });
+    }
+  }
+
+  for (const app of input.appMemory ?? []) {
+    if (app.limitMB > 0 && app.usedMB >= app.limitMB * APP_MEMORY_WARN_RATIO) {
+      alerts.push({
+        id: `app-memory-${app.id}`,
+        severity: "warning",
+        title: `${app.name} is almost out of memory`,
+        detail: `It uses ${Math.round((app.usedMB / app.limitMB) * PERCENT)}% of its limit (${Math.round(app.usedMB)} of ${Math.round(app.limitMB)} MB) and is stopped if it goes over. Raise its memory on the Runtime tab.`,
+        href: `/projects/${app.id}`,
+      });
+    }
   }
 
   const stranded = input.aiProjectsWithoutOllama ?? [];

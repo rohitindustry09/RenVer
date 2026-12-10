@@ -123,4 +123,48 @@ describe("computeAlerts secret warnings", () => {
   it("says nothing about Ollama when no app uses it", () => {
     expect(computeAlerts({ ...healthy, aiProjectsWithoutOllama: [] })).toEqual([]);
   });
+
+  describe("host health", () => {
+    const host = (freeMB: number, rebootPending = false) => ({ ...healthy, host: { freeMB, totalMB: 8192, rebootPending } });
+
+    it("is quiet when there is plenty of memory free", () => {
+      expect(computeAlerts(host(4000))).toEqual([]);
+    });
+
+    it("warns when free memory runs low, because everything slows down and apps can get stuck", () => {
+      const alerts = computeAlerts(host(600));
+      expect(alerts).toHaveLength(1);
+      expect(alerts[0]).toMatchObject({ id: "host-memory-low", severity: "warning" });
+      expect(alerts[0]!.detail).toMatch(/0\.6 GB of 8\.0 GB/);
+    });
+
+    it("is an error when almost nothing is free", () => {
+      expect(computeAlerts(host(200))[0]).toMatchObject({ id: "host-memory-low", severity: "error" });
+    });
+
+    it("says when the machine needs a restart", () => {
+      const alerts = computeAlerts(host(4000, true));
+      expect(alerts).toHaveLength(1);
+      expect(alerts[0]).toMatchObject({ id: "reboot-pending", severity: "warning" });
+    });
+  });
+
+  describe("app memory", () => {
+    const app = (usedMB: number, limitMB = 512) => ({ ...healthy, appMemory: [{ id: "p1", name: "Shop", usedMB, limitMB }] });
+
+    it("is quiet while an app is well inside its limit", () => {
+      expect(computeAlerts(app(200))).toEqual([]);
+    });
+
+    it("warns when an app is close to its limit, before it is stopped for going over", () => {
+      const alerts = computeAlerts(app(480));
+      expect(alerts).toHaveLength(1);
+      expect(alerts[0]).toMatchObject({ id: "app-memory-p1", severity: "warning", href: "/projects/p1" });
+      expect(alerts[0]!.detail).toContain("94%");
+    });
+
+    it("ignores an app whose limit is unknown", () => {
+      expect(computeAlerts(app(480, 0))).toEqual([]);
+    });
+  });
 });

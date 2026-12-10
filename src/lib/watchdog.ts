@@ -16,6 +16,8 @@ import { pruneDumps } from "./db-dumps";
 import { cloudflare } from "./cloudflare-live";
 import { syncProxy } from "./deploy";
 import { dockerStart, runningContainerNames } from "./docker";
+import { describeAlertChanges } from "./alert-log";
+import { collectAlerts } from "./alerts-live";
 import { notifyNewAlerts } from "./notifier";
 import { makeExclusive, reconcile, type ReconcileDeps, type ReconcileReport } from "./reconcile";
 
@@ -90,6 +92,15 @@ async function dumpRunningDatabases(): Promise<void> {
   }
 }
 
+const globalAlertLog = globalThis as typeof globalThis & { __renverPrintedAlerts?: string[] };
+
+/** Prints new problems (and ones that cleared) to the console, whether or not Telegram is set up. */
+async function printAlertChanges(): Promise<void> {
+  const { lines, activeIds } = describeAlertChanges(globalAlertLog.__renverPrintedAlerts ?? [], await collectAlerts());
+  globalAlertLog.__renverPrintedAlerts = activeIds;
+  for (const line of lines) process.stdout.write(`${line}\n`);
+}
+
 /** One watchdog pass. Never throws, so a failure cannot stop the schedule. */
 export async function watchdogTick(): Promise<void> {
   try {
@@ -101,6 +112,11 @@ export async function watchdogTick(): Promise<void> {
     await backupIfDue();
   } catch (error) {
     process.stderr.write(`[renver] automatic backup failed: ${error instanceof Error ? error.message : String(error)}\n`);
+  }
+  try {
+    await printAlertChanges();
+  } catch (error) {
+    process.stderr.write(`[renver] could not check alerts: ${error instanceof Error ? error.message : String(error)}\n`);
   }
   try {
     const sent = await notifyNewAlerts();

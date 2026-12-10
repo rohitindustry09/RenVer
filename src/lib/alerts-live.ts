@@ -1,8 +1,10 @@
-import { computeAlerts, type Alert } from "./alerts";
+import { computeAlerts, type Alert, type AlertInput } from "./alerts";
 import { listBackups } from "./backup";
 import { config } from "./config";
 import { listDatabaseRecords, listDomains, listProjects } from "./db";
 import { ollamaClient } from "./ollama-live";
+import { collectHostHealth } from "./host-health";
+import { collectLiveUsage } from "./live-usage";
 import { adminPassword, adminUsername } from "./login";
 import { secretWarnings, type SecretWarning } from "./secret-checks";
 import { collectUsage } from "./usage";
@@ -14,6 +16,19 @@ export function currentSecretWarnings(): SecretWarning[] {
     passphrase: process.env.RENVER_BACKUP_PASSPHRASE || undefined,
     username: adminUsername(),
   });
+}
+
+/** Memory of each running app against its limit. Docker being slow or down must not stop the other alerts. */
+async function appMemoryNow(): Promise<NonNullable<AlertInput["appMemory"]>> {
+  try {
+    const live = await collectLiveUsage();
+    return listProjects().flatMap((p) => {
+      const memory = live.projects[p.id]?.memory;
+      return p.status === "running" && memory ? [{ id: p.id, name: p.name, usedMB: memory.usedMB, limitMB: memory.limitMB }] : [];
+    });
+  } catch {
+    return [];
+  }
 }
 
 /** The alerts for right now, worked out from what RenVer currently knows. */
@@ -33,5 +48,7 @@ export async function collectAlerts(): Promise<Alert[]> {
     lastBackupAt: newestBackup?.createdAt ?? null,
     secretWarnings: currentSecretWarnings(),
     aiProjectsWithoutOllama,
+    host: await collectHostHealth(),
+    appMemory: await appMemoryNow(),
   });
 }
