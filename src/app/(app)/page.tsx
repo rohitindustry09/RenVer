@@ -12,6 +12,7 @@ import { ProjectGridSkeleton, SidePanelSkeleton } from "@/components/Skeleton";
 import { useFetch } from "@/hooks/useFetch";
 import { useProjects } from "@/hooks/useProjects";
 import type { ProjectListItem } from "@/lib/api";
+import { memoryBreakdown } from "@/lib/memory-view";
 import type { Alert } from "@/lib/alerts";
 import type { DeployWithProject } from "@/lib/db";
 import { formatBytes, isBusyStatus, statusLabel, timeAgo } from "@/lib/format";
@@ -21,7 +22,7 @@ import type { Usage } from "@/lib/usage";
 
 const USAGE_REFRESH_MS = 15000;
 const WATCH_REFRESH_MS = 30000;
-const LIVE_REFRESH_MS = 6000;
+const LIVE_REFRESH_MS = 3000;
 const DEPLOYS_REFRESH_MS = 5000;
 const WARN_RATIO = 0.75;
 const BAD_RATIO = 0.9;
@@ -49,6 +50,12 @@ function Meter({ label, value, ratio, hint }: { label: string; value: string; ra
 
 const ratio = (part: number, whole: number): number => (whole > 0 ? part / whole : 0);
 
+/** The real memory use of the whole machine, split into apps, databases and everything else. */
+function memoryHint(live: LiveUsage): string {
+  const parts = memoryBreakdown({ serverUsedMB: live.server.memoryUsedMB, appsMB: live.memory.usedAppsMB, databasesMB: live.memory.usedDatabasesMB });
+  return `The whole machine, live: apps ${formatMB(parts.appsMB)} · databases ${formatMB(parts.databasesMB)} · system and other programs ${formatMB(parts.otherMB)}.`;
+}
+
 function UsageCard({ usage, live }: { usage: Usage; live: LiveUsage | null }) {
   return (
     <section className="card" aria-labelledby="usage-heading">
@@ -63,9 +70,9 @@ function UsageCard({ usage, live }: { usage: Usage; live: LiveUsage | null }) {
         {live ? (
           <Meter
             label="Memory in use now"
-            value={`${formatMB(live.memory.usedAppsMB + live.memory.usedDatabasesMB)} / ${formatMB(live.server.memoryTotalMB)}`}
-            ratio={ratioOf(live.memory.usedAppsMB + live.memory.usedDatabasesMB, live.server.memoryTotalMB)}
-            hint={`What they really use: apps ${formatMB(live.memory.usedAppsMB)} · databases ${formatMB(live.memory.usedDatabasesMB)}. The whole server uses ${formatMB(live.server.memoryUsedMB)} including the system.`}
+            value={`${formatMB(live.server.memoryUsedMB)} / ${formatMB(live.server.memoryTotalMB)}`}
+            ratio={ratioOf(live.server.memoryUsedMB, live.server.memoryTotalMB)}
+            hint={memoryHint(live)}
           />
         ) : (
           <div className="meter-row"><div className="meter-head"><span>Memory in use now</span><span className="muted mono">reading…</span></div></div>
