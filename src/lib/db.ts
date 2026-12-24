@@ -348,6 +348,8 @@ export interface ProjectClaude {
   enabled: boolean;
   tokenEncrypted: string;
   sessionId?: string;
+  /** May the app send pictures and PDFs? Off unless switched on for this app. */
+  allowFiles?: boolean;
 }
 
 /** Switches Claude on (with this app's encrypted token) or off (the token is forgotten, so it stops working at once). */

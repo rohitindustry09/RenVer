@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { MAX_SYSTEM_CHARS } from "./claude-cli";
+import { ATTACHMENT_TYPES, MAX_SYSTEM_CHARS, type Attachment, type AttachmentType } from "./claude-cli";
 import type { AskOptions, AskResult } from "./claude-runner";
 
 /**
@@ -8,7 +8,9 @@ import type { AskOptions, AskResult } from "./claude-runner";
  * Claude Code keeps it (in its own session files) so later requests remember earlier ones, until the app resets it.
  * Answers from the fallback model are not part of that conversation.
  *
- *   POST /v1/ask     { "prompt": "...", "system": "optional instructions" }
+ *   POST /v1/ask     { "prompt": "...", "system": "optional instructions",
+ *                      "attachments": [{ "type": "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "application/pdf",
+ *                                        "data": "<base64>" }] }   (attachments only for apps allowed to send files)
  *                    -> { ok: true, text, source: "claude" | "fallback", model }
  *   POST /v1/reset   -> { ok: true }   (starts a new conversation; the old one is deleted)
  *   GET  /v1/health  -> { ok: true, claude, fallbackModel }
@@ -16,6 +18,14 @@ import type { AskOptions, AskResult } from "./claude-runner";
 
 export const AI_GATEWAY_PORT = 11480;
 export const MAX_BODY_BYTES = 256 * 1024;
+/** The body limit for an app allowed to send pictures and PDFs (base64 makes files about a third larger). */
+export const MAX_FILES_BODY_BYTES = 20 * 1024 * 1024;
+const MAX_ATTACHMENTS = 10;
+/** Claude accepts pictures up to 5 MB each. */
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_PDF_BYTES = 10 * 1024 * 1024;
+
+export const bodyLimitFor = (allowsFiles: boolean): number => (allowsFiles ? MAX_FILES_BODY_BYTES : MAX_BODY_BYTES);
 const MAX_PROMPT_CHARS = 200_000;
 const TOKEN_PREFIX = "rva_";
 const TOKEN_BYTES = 32;
@@ -79,6 +89,8 @@ export interface GatewayDeps {
   sessionFor: (projectId: string) => string | null;
   /** Starts a new conversation for the app and deletes the old one. */
   resetSession: (projectId: string) => void;
+  /** Whether the app may send pictures and PDFs (switched on per app in the panel; off by default). */
+  allowsFiles: (projectId: string) => boolean;
 }
 
 export interface GatewayRequest {
@@ -99,10 +111,58 @@ export interface GatewayResponse {
 
 const refuse = (status: number, error: string): GatewayResponse => ({ status, body: { ok: false, error } });
 
-type Parsed = { ok: true; prompt: string; system: string | null } | { ok: false; response: GatewayResponse };
+type Parsed = { ok: true; prompt: string; system: string | null; attachments: Attachment[] } | { ok: false; response: GatewayResponse };
+
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+
+/** The first bytes each kind of file starts with, so a file is what it says it is. */
+function looksLike(type: AttachmentType, bytes: Buffer): boolean {
+  const starts = (prefix: number[] | string, at = 0) => {
+    const expected = typeof prefix === "string" ? Buffer.from(prefix, "latin1") : Buffer.from(prefix);
+    return expected.equals(bytes.subarray(at, at + expected.length));
+  };
+  switch (type) {
+    case "image/png":
+      return starts([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    case "image/jpeg":
+      return starts([0xff, 0xd8, 0xff]);
+    case "image/gif":
+      return starts("GIF87a") || starts("GIF89a");
+    case "image/webp":
+      return starts("RIFF") && starts("WEBP", 8);
+    case "application/pdf":
+      return starts("%PDF-");
+  }
+}
+
+type AttachmentsParsed = { ok: true; attachments: Attachment[] } | { ok: false; response: GatewayResponse };
+
+function parseAttachments(value: unknown): AttachmentsParsed {
+  if (value === undefined || value === null) return { ok: true, attachments: [] };
+  if (!Array.isArray(value)) return { ok: false, response: refuse(400, "attachments must be a list.") };
+  if (value.length > MAX_ATTACHMENTS) return { ok: false, response: refuse(400, `Send at most ${MAX_ATTACHMENTS} attachments.`) };
+  const attachments: Attachment[] = [];
+  for (const [index, item] of value.entries()) {
+    const file = (item ?? {}) as { type?: unknown; data?: unknown };
+    const label = `attachments[${index}]`;
+    if (typeof file.type !== "string" || !(ATTACHMENT_TYPES as readonly string[]).includes(file.type)) {
+      return { ok: false, response: refuse(400, `${label}: type must be one of ${ATTACHMENT_TYPES.join(", ")}.`) };
+    }
+    const type = file.type as AttachmentType;
+    if (typeof file.data !== "string" || !file.data || file.data.length % 4 !== 0 || !BASE64.test(file.data)) {
+      return { ok: false, response: refuse(400, `${label}: data must be the file in base64.`) };
+    }
+    const bytes = Buffer.from(file.data, "base64");
+    const limit = type === "application/pdf" ? MAX_PDF_BYTES : MAX_IMAGE_BYTES;
+    if (bytes.length > limit) return { ok: false, response: refuse(413, `${label} is larger than ${limit / (1024 * 1024)} MB.`) };
+    if (!looksLike(type, bytes)) return { ok: false, response: refuse(400, `${label} is not a valid ${type} file.`) };
+    attachments.push({ type, data: file.data });
+  }
+  return { ok: true, attachments };
+}
 
 function parseAsk(raw: string): Parsed {
-  let body: { prompt?: unknown; system?: unknown };
+  let body: { prompt?: unknown; system?: unknown; attachments?: unknown };
   try {
     body = JSON.parse(raw) as typeof body;
   } catch {
@@ -117,7 +177,9 @@ function parseAsk(raw: string): Parsed {
   if (body.prompt.length > MAX_PROMPT_CHARS) return { ok: false, response: refuse(413, `The prompt is longer than ${MAX_PROMPT_CHARS} characters.`) };
   const system = typeof body.system === "string" && body.system.trim() ? body.system : null;
   if (system && system.length > MAX_SYSTEM_CHARS) return { ok: false, response: refuse(413, `system is longer than ${MAX_SYSTEM_CHARS} characters.`) };
-  return { ok: true, prompt: body.prompt, system };
+  const files = parseAttachments(body.attachments);
+  if (!files.ok) return files;
+  return { ok: true, prompt: body.prompt, system, attachments: files.attachments };
 }
 
 async function answer(prompt: string, system: string | null, options: AskOptions, deps: GatewayDeps): Promise<GatewayResponse> {
@@ -127,7 +189,8 @@ async function answer(prompt: string, system: string | null, options: AskOptions
     deps.record("claude");
     return { status: 200, body: { ok: true, text: fromClaude.text, source: "claude", model: null } };
   }
-  const model = deps.fallbackModel();
+  // The local model cannot see pictures or PDFs, so it must not answer as if it had.
+  const model = options.attachments?.length ? null : deps.fallbackModel();
   if (model) {
     const fromFallback = await deps.fallback(model, system, prompt);
     if (fromFallback.ok) {
@@ -169,10 +232,19 @@ export async function handleGatewayRequest(request: GatewayRequest, deps: Gatewa
 
   const parsed = parseAsk(request.body);
   if (!parsed.ok) return parsed.response;
+  if (parsed.attachments.length > 0 && !deps.allowsFiles(projectId)) {
+    return refuse(403, "Pictures and PDFs are not switched on for this app. Turn them on in the app's Claude card in RenVer.");
+  }
   // Checked again when its turn comes, so a request from an app switched off while it waited never runs.
   const token = bearerToken(request.authorization) ?? "";
   const stillAllowed = () => deps.findProject(token) === projectId;
   const sessionId = deps.sessionFor(projectId);
-  const options: AskOptions = { key: projectId, signal: request.signal, stillAllowed, ...(sessionId ? { session: { id: sessionId } } : {}) };
+  const options: AskOptions = {
+    key: projectId,
+    signal: request.signal,
+    stillAllowed,
+    ...(sessionId ? { session: { id: sessionId } } : {}),
+    ...(parsed.attachments.length > 0 ? { attachments: parsed.attachments } : {}),
+  };
   return answer(parsed.prompt, parsed.system, options, deps);
 }

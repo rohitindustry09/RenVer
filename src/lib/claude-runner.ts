@@ -1,5 +1,5 @@
 import type { Readable, Writable } from "node:stream";
-import { lockedClaudeArgs, missingRequiredFlags, parseClaudeOutput, sessionProblem, stdinFor, type ClaudeModel, type SessionArgs } from "./claude-cli";
+import { claudeInput, lockedClaudeArgs, missingRequiredFlags, parseClaudeOutput, sessionProblem, type Attachment, type ClaudeModel, type SessionArgs } from "./claude-cli";
 
 /** The parts of a child process the runner uses, so tests can stand in for it. */
 export interface ChildLike {
@@ -27,6 +27,8 @@ export interface AskOptions {
    * requests. Requests in one conversation run one at a time, in order. Without it nothing is saved.
    */
   session?: { id: string };
+  /** Pictures and PDFs sent with the request (already checked by the gateway). */
+  attachments?: readonly Attachment[];
 }
 
 interface Deps {
@@ -264,7 +266,7 @@ export function createClaudeRunner(deps: Deps) {
         if (slot !== true) return slot;
         try {
           if (options.signal?.aborted || (options.stillAllowed && !options.stillAllowed())) return CANCELLED;
-          return await answerIn({ binary, flags, input: stdinFor(system, prompt), signal: options.signal, key, session: undefined }, options.session?.id);
+          return await answerIn({ binary, flags, input: claudeInput(system, prompt, options.attachments ?? []), signal: options.signal, key, session: undefined }, options.session?.id);
         } finally {
           release();
         }

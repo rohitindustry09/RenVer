@@ -77,11 +77,35 @@ export function validateClaudeModel(value: unknown): { ok: true; value: ClaudeMo
 }
 
 /**
- * What goes in on stdin: the app's instructions (if any) and then its request. Never on the command line, where other
- * programs on the computer and process logs could read them.
+ * The text of a request: the app's instructions (if any) and then its request. It goes in on stdin, never on the
+ * command line, where other programs on the computer and process logs could read it.
  */
 export function stdinFor(appInstructions: string | null, prompt: string): string {
   return appInstructions ? `The app's instructions:\n${appInstructions}\n\n---\n\nThe request:\n${prompt}` : prompt;
+}
+
+export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
+export const ATTACHMENT_TYPES = [...IMAGE_TYPES, "application/pdf"] as const;
+export type AttachmentType = (typeof ATTACHMENT_TYPES)[number];
+
+/** A picture or PDF the app sends with a request, as base64. */
+export interface Attachment {
+  type: AttachmentType;
+  data: string;
+}
+
+function attachmentBlock(file: Attachment) {
+  const source = { type: "base64", media_type: file.type, data: file.data };
+  return file.type === "application/pdf" ? { type: "document", source } : { type: "image", source };
+}
+
+/**
+ * What is written to Claude Code's stdin: one JSON line holding the app's message (pictures and PDFs first, then the
+ * text). Files go in here, never as paths, so Claude Code needs no file access to see them.
+ */
+export function claudeInput(appInstructions: string | null, prompt: string, attachments: readonly Attachment[]): string {
+  const content = [...attachments.map(attachmentBlock), { type: "text", text: stdinFor(appInstructions, prompt) }];
+  return `${JSON.stringify({ type: "user", message: { role: "user", content } })}\n`;
 }
 
 /**
@@ -91,6 +115,7 @@ export function stdinFor(appInstructions: string | null, prompt: string): string
 export const REQUIRED_FLAGS = [
   "--tools", "--disallowedTools", "--strict-mcp-config", "--no-session-persistence", "--system-prompt", "--permission-mode",
   "--safe-mode", "--restricted", "--disable-slash-commands", "--session-id", "--resume",
+  "--input-format", "--output-format", "--verbose",
 ];
 
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -134,8 +159,12 @@ function sessionFlags(session: SessionArgs | undefined): string[] {
 export function lockedClaudeArgs(input: { model: ClaudeModel | null; flags: ReadonlySet<string>; session?: SessionArgs }): string[] {
   return [
     "-p",
+    "--input-format",
+    "stream-json",
     "--output-format",
-    "json",
+    "stream-json",
+    // Claude Code prints JSON lines in print mode only with --verbose; nothing else changes.
+    "--verbose",
     ...sessionFlags(input.session),
     "--safe-mode",
     "--restricted",
@@ -196,13 +225,25 @@ function findResult(parsed: unknown): ResultMessage | null {
   return (found as ResultMessage | undefined) ?? null;
 }
 
-/** Reads what `claude -p --output-format json` printed. */
+/** Reads JSON lines; lines that are not JSON are skipped. */
+function parseLines(text: string): unknown[] {
+  return text.split("\n").flatMap((line) => {
+    if (!line.trim()) return [];
+    try {
+      return [JSON.parse(line) as unknown];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** Reads what `claude -p` printed: one JSON value (--output-format json) or JSON lines (stream-json). */
 export function parseClaudeOutput(stdout: string): { ok: true; text: string } | { ok: false; error: string } {
   let parsed: unknown;
   try {
     parsed = JSON.parse(stdout.trim());
   } catch {
-    return { ok: false, error: "Claude Code did not print an answer RenVer could read." };
+    parsed = parseLines(stdout);
   }
   const result = findResult(parsed);
   if (!result) return { ok: false, error: "Claude Code did not print an answer RenVer could read." };

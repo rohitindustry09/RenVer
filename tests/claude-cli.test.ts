@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { REQUIRED_FLAGS, claudeChildEnv, isSessionId, sessionProblem, stdinFor, findClaude, lockedClaudeArgs, missingRequiredFlags, parseClaudeFlags, parseClaudeOutput, parseClaudeVersion, validateClaudeModel } from "@/lib/claude-cli";
+import { REQUIRED_FLAGS, claudeChildEnv, claudeInput, isSessionId, sessionProblem, stdinFor, findClaude, lockedClaudeArgs, missingRequiredFlags, parseClaudeFlags, parseClaudeOutput, parseClaudeVersion, validateClaudeModel } from "@/lib/claude-cli";
 
 const existsIn = (files: string[]) => (file: string) => files.includes(file);
 
@@ -46,8 +46,11 @@ const NEW_FLAGS = new Set([...REQUIRED_FLAGS, "--settings"]);
 describe("lockedClaudeArgs", () => {
   const args = lockedClaudeArgs({ model: null, flags: NEW_FLAGS });
 
-  it("runs one answer in print mode with JSON output and saves nothing", () => {
-    expect(args.slice(0, 3)).toEqual(["-p", "--output-format", "json"]);
+  it("runs one answer in print mode, reading and printing JSON lines, and saves nothing", () => {
+    expect(args[0]).toBe("-p");
+    expect(args[args.indexOf("--input-format") + 1]).toBe("stream-json");
+    expect(args[args.indexOf("--output-format") + 1]).toBe("stream-json");
+    expect(args).toContain("--verbose");
     expect(args).toContain("--no-session-persistence");
   });
 
@@ -149,6 +152,11 @@ describe("parseClaudeOutput", () => {
     expect(parseClaudeOutput(out)).toEqual({ ok: false, error: "Not logged in · Please run /login" });
   });
 
+  it("reads the result line from Claude Code's JSON-lines output", () => {
+    const out = [JSON.stringify({ type: "system", subtype: "init" }), JSON.stringify({ type: "assistant" }), JSON.stringify({ type: "result", is_error: false, result: "Red" }), ""].join("\n");
+    expect(parseClaudeOutput(out)).toEqual({ ok: true, text: "Red" });
+  });
+
   it("says so when the output is not what Claude Code prints", () => {
     expect(parseClaudeOutput("oops").ok).toBe(false);
     expect(parseClaudeOutput("").ok).toBe(false);
@@ -232,6 +240,33 @@ describe("app sessions", () => {
   it("recognises Claude Code saying the session does not exist yet", () => {
     expect(sessionProblem(`No conversation found with session ID: ${ID}`)).toBe("missing");
     expect(sessionProblem("Not logged in")).toBeNull();
+  });
+});
+
+describe("claudeInput", () => {
+  const PNG = "iVBORw0KGgo=";
+  const parse = (line: string) => JSON.parse(line) as { type: string; message: { role: string; content: { type: string; text?: string; source?: { type: string; media_type: string; data: string } }[] } };
+
+  it("is one JSON line holding the app's message", () => {
+    const line = claudeInput(null, "hello", []);
+    expect(line.endsWith("\n")).toBe(true);
+    expect(line.trim().includes("\n")).toBe(false);
+    const message = parse(line);
+    expect(message.type).toBe("user");
+    expect(message.message.content).toEqual([{ type: "text", text: "hello" }]);
+  });
+
+  it("puts pictures and PDFs before the text, as images and documents", () => {
+    const message = parse(claudeInput("Be brief.", "What is this?", [{ type: "image/png", data: PNG }, { type: "application/pdf", data: "JVBERi0=" }]));
+    const [image, pdf, text] = message.message.content;
+    expect(image).toEqual({ type: "image", source: { type: "base64", media_type: "image/png", data: PNG } });
+    expect(pdf).toEqual({ type: "document", source: { type: "base64", media_type: "application/pdf", data: "JVBERi0=" } });
+    expect(text!.text).toContain("Be brief.");
+    expect(text!.text).toContain("What is this?");
+  });
+
+  it("needs a Claude Code that reads and prints JSON lines", () => {
+    expect(REQUIRED_FLAGS).toEqual(expect.arrayContaining(["--input-format", "--output-format", "--verbose"]));
   });
 });
 

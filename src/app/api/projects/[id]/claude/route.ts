@@ -16,6 +16,7 @@ export async function GET(_request: Request, { params }: Params) {
     if (!project) return fail("Project not found.", 404);
     return ok({
       enabled: project.config.claude?.enabled ?? false,
+      allowFiles: project.config.claude?.allowFiles === true,
       claudeInstalled: claudeBinary() !== null,
       fallbackModel: getFallbackModel(),
       gatewayListening: aiGatewayState().listening,
@@ -26,7 +27,8 @@ export async function GET(_request: Request, { params }: Params) {
 }
 
 /**
- * Body: `{ "enabled": true }` or `{ "reset": true }`. Switching on makes a new token and a new conversation for this app;
+ * Body: `{ "enabled": true }`, `{ "allowFiles": true }` or `{ "reset": true }`. allowFiles lets this app send pictures
+ * and PDFs (off by default, for every app). Switching on makes a new token and a new conversation for this app;
  * switching off forgets the token (so it stops working at once) and deletes the app's conversation. Reset starts a new
  * conversation and deletes the old one. The variables reach the app on its next deploy.
  */
@@ -34,7 +36,13 @@ async function handlePUT(request: Request, { params }: Params) {
   try {
     const project = getProject((await params).id);
     if (!project) return fail("Project not found.", 404);
-    const body = (await request.json()) as { enabled?: unknown; reset?: unknown };
+    const body = (await request.json()) as { enabled?: unknown; reset?: unknown; allowFiles?: unknown };
+    if (typeof body.allowFiles === "boolean") {
+      const claude = project.config.claude;
+      if (!claude?.enabled) return fail("Switch Claude on for this app first.", 409);
+      updateProjectClaude(project.id, { ...claude, allowFiles: body.allowFiles });
+      return ok({ enabled: true, allowFiles: body.allowFiles, needsRedeploy: false });
+    }
     if (body.reset === true) {
       if (!project.config.claude?.enabled) return fail("Claude is off for this app.", 409);
       resetConversation(project.id);
@@ -51,4 +59,4 @@ async function handlePUT(request: Request, { params }: Params) {
   }
 }
 
-export const PUT = audited("project.claude", handlePUT, { detail: (b) => (b.reset === true ? "new conversation" : b.enabled ? "on" : "off") });
+export const PUT = audited("project.claude", handlePUT, { detail: (b) => (typeof b.allowFiles === "boolean" ? `pictures and PDFs ${b.allowFiles ? "on" : "off"}` : b.reset === true ? "new conversation" : b.enabled ? "on" : "off") });

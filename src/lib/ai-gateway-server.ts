@@ -1,5 +1,5 @@
 import http from "node:http";
-import { AI_GATEWAY_PORT, MAX_BODY_BYTES, handleGatewayRequest, preAuthorize } from "./ai-gateway";
+import { AI_GATEWAY_PORT, bodyLimitFor, handleGatewayRequest, preAuthorize } from "./ai-gateway";
 import { gatewayDeps } from "./claude-live";
 import { bindAddress } from "./ollama-env";
 import { bridgeAddress } from "./ollama-live";
@@ -17,7 +17,10 @@ const HEADERS_MS = 10_000;
 /** When the address cannot be used yet (Docker's bridge not up at boot on Linux), try again this often. */
 const RETRY_MS = 15_000;
 /** A little more than the limit is read and thrown away, so the app gets a clean 413 instead of a reset connection. */
-const DRAIN_LIMIT_BYTES = 8 * MAX_BODY_BYTES;
+const DRAIN_EXTRA_BYTES = 2 * 1024 * 1024;
+/** All request bodies held at once, together, so a burst of large files cannot use up this computer's memory. */
+const MAX_HELD_BYTES = 64 * 1024 * 1024;
+let heldBytes = 0;
 
 const globalGateway = globalThis as typeof globalThis & { __renverAiGateway?: { server: http.Server; state: GatewayState } };
 
@@ -40,23 +43,38 @@ function sendAndClose(request: http.IncomingMessage, response: http.ServerRespon
   send(response, status, body);
 }
 
+type BodyRead = { ok: true; body: string; held: number } | { ok: false; status: 413 | 503; held: number };
+
 /**
- * Reads the body up to MAX_BODY_BYTES. A larger body is read to the end but not kept (up to DRAIN_LIMIT_BYTES), and the
- * answer is null. A body declared larger than that is refused at once.
+ * Reads the body up to `limit`. A larger body is read a little further but not kept, and is refused with 413; a body
+ * declared far larger is refused at once. When all bodies held at once would pass MAX_HELD_BYTES, it is refused with 503.
+ * `held` is what this request added to heldBytes; the caller gives it back when the request is done.
  */
-function readBody(request: http.IncomingMessage): Promise<string | null> {
+function readBody(request: http.IncomingMessage, limit: number): Promise<BodyRead> {
   return new Promise((resolve) => {
     let size = 0;
+    let held = 0;
+    let done = false;
     const chunks: Buffer[] = [];
+    const finish = (result: BodyRead) => {
+      if (done) return;
+      done = true;
+      resolve(result);
+    };
     const declared = Number(request.headers["content-length"] ?? 0);
-    if (declared > DRAIN_LIMIT_BYTES) return resolve(null);
+    if (declared > limit + DRAIN_EXTRA_BYTES) return finish({ ok: false, status: 413, held });
     request.on("data", (chunk: Buffer) => {
+      if (done) return;
       size += chunk.length;
-      if (size <= MAX_BODY_BYTES) chunks.push(chunk);
-      if (size > DRAIN_LIMIT_BYTES) resolve(null);
+      if (size > limit + DRAIN_EXTRA_BYTES) return finish({ ok: false, status: 413, held });
+      if (size > limit) return;
+      if (heldBytes + chunk.length > MAX_HELD_BYTES) return finish({ ok: false, status: 503, held });
+      heldBytes += chunk.length;
+      held += chunk.length;
+      chunks.push(chunk);
     });
-    request.on("end", () => resolve(size > MAX_BODY_BYTES ? null : Buffer.concat(chunks).toString("utf8")));
-    request.on("error", () => resolve(null));
+    request.on("end", () => finish(size > limit ? { ok: false, status: 413, held } : { ok: true, body: Buffer.concat(chunks).toString("utf8"), held }));
+    request.on("error", () => finish({ ok: false, status: 413, held }));
   });
 }
 
@@ -68,8 +86,15 @@ async function onRequest(request: http.IncomingMessage, response: http.ServerRes
     const allowed = preAuthorize(who, deps);
     if (!allowed.ok) return sendAndClose(request, response, allowed.response.status, allowed.response.body);
 
-    const body = await readBody(request);
-    if (body === null) return sendAndClose(request, response, 413, { ok: false, error: "The request is too large." });
+    const read = await readBody(request, bodyLimitFor(deps.allowsFiles(allowed.projectId)));
+    response.on("close", () => {
+      heldBytes -= read.held;
+    });
+    if (!read.ok) {
+      const error = read.status === 413 ? "The request is too large." : "Too many large requests at once. Try again shortly.";
+      return sendAndClose(request, response, read.status, { ok: false, error });
+    }
+    const body = read.body;
 
     // If the app hangs up, stop working on its request.
     const hangUp = new AbortController();

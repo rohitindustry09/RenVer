@@ -8,6 +8,7 @@ import { api } from "@/lib/client-api";
 
 interface ProjectClaude {
   enabled: boolean;
+  allowFiles: boolean;
   claudeInstalled: boolean;
   fallbackModel: string | null;
   gatewayListening: boolean;
@@ -27,7 +28,7 @@ export function ClaudeAppCard({ project, onSaved }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
-  const send = async (body: { enabled: boolean } | { reset: true }, done: string) => {
+  const send = async (body: { enabled: boolean } | { reset: true } | { allowFiles: boolean }, done: string) => {
     setIsBusy(true);
     setError(null);
     setNote(null);
@@ -46,6 +47,8 @@ export function ClaudeAppCard({ project, onSaved }: Props) {
   const handleToggle = (enabled: boolean) =>
     void send({ enabled }, enabled ? "Saved. Press Redeploy so the app gets its address and token." : "Switched off. The app's old token stopped working now, and its conversation was deleted.");
   const handleReset = () => void send({ reset: true }, "Started a new conversation. Claude no longer remembers this app's earlier requests.");
+  const handleFiles = (allowFiles: boolean) =>
+    void send({ allowFiles }, allowFiles ? "This app may now send pictures and PDFs. No redeploy needed." : "Pictures and PDFs are off for this app again.");
 
   const ready = Boolean(data && data.gatewayListening && (data.claudeInstalled || data.fallbackModel));
 
@@ -81,6 +84,15 @@ export function ClaudeAppCard({ project, onSaved }: Props) {
                 <div>
                   <button type="button" className="btn sm" disabled={isBusy} onClick={handleReset}>Start a new conversation</button>
                 </div>
+                <label className="status-line" style={{ alignItems: "center" }}>
+                  <input type="checkbox" checked={data.allowFiles} disabled={isBusy} onChange={(e) => handleFiles(e.target.checked)} />
+                  <span>Allow pictures and PDFs</span>
+                </label>
+                <p className="small muted">
+                  {data.allowFiles
+                    ? <>The app may add <span className="mono">{"\"attachments\": [{ \"type\": \"image/png\", \"data\": \"<base64>\" }]"}</span> to <span className="mono">/v1/ask</span>: PNG, JPEG, GIF or WEBP up to 5 MB, PDF up to 10 MB, 10 files at most. The fallback model never answers these. They stay in the app&apos;s conversation until it starts a new one.</>
+                    : "Off: this app can send text only, and any picture or PDF it sends is refused."}
+                </p>
               </>
             )}
           </>

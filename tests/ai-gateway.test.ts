@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AI_GATEWAY_PORT, bearerToken, preAuthorize, createRateLimiter, handleGatewayRequest, hashToken, matchToken, newAppToken, type GatewayDeps } from "@/lib/ai-gateway";
+import { AI_GATEWAY_PORT, MAX_BODY_BYTES, MAX_FILES_BODY_BYTES, bearerToken, bodyLimitFor, preAuthorize, createRateLimiter, handleGatewayRequest, hashToken, matchToken, newAppToken, type GatewayDeps } from "@/lib/ai-gateway";
 
 const TOKEN = newAppToken();
 const entries = [{ projectId: "p1", hash: hashToken(TOKEN) }];
@@ -18,6 +18,7 @@ function deps(over: Partial<GatewayDeps> = {}) {
     record: (event) => events.push(event),
     sessionFor: () => SESSION,
     resetSession: () => undefined,
+    allowsFiles: () => true,
     ...over,
   };
   return { d, events, asked };
@@ -192,3 +193,69 @@ describe("createRateLimiter", () => {
     expect(limiter.allow("a")).toBe(true);
   });
 });
+
+describe("pictures and PDFs", () => {
+  const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)]).toString("base64");
+  const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(32)]).toString("base64");
+  const PDF = Buffer.from("%PDF-1.4\n%%EOF").toString("base64");
+  const withFiles = (attachments: unknown) => ask({ prompt: "What is this?", attachments });
+
+  it("passes pictures and PDFs to Claude for an app that may send them", async () => {
+    let seen: unknown;
+    const { d } = deps({ claude: { ask: async (_s, _p, options) => ((seen = options?.attachments), { ok: true, text: "a cat", ms: 1 }) } });
+    const files = [{ type: "image/png", data: PNG }, { type: "image/jpeg", data: JPEG }, { type: "application/pdf", data: PDF }];
+    const response = await handleGatewayRequest(withFiles(files), d);
+    expect(response.status).toBe(200);
+    expect(seen).toEqual(files);
+  });
+
+  it("refuses them from an app that was not allowed to send them, without asking Claude", async () => {
+    const { d, asked } = deps({ allowsFiles: () => false });
+    const response = await handleGatewayRequest(withFiles([{ type: "image/png", data: PNG }]), d);
+    expect(response.status).toBe(403);
+    expect(String(response.body.error)).toMatch(/not switched on/i);
+    expect(asked).toEqual([]);
+  });
+
+  it("still answers text from an app without them, and treats an empty list as none", async () => {
+    const { d } = deps({ allowsFiles: () => false });
+    expect((await handleGatewayRequest(ask({ prompt: "hi" }), d)).status).toBe(200);
+    expect((await handleGatewayRequest(withFiles([]), d)).status).toBe(200);
+  });
+
+  it("checks each file: its type, its encoding, that it really is that type, and how many", async () => {
+    const { d } = deps();
+    const status = async (attachments: unknown) => (await handleGatewayRequest(withFiles(attachments), d)).status;
+    expect(await status("not a list")).toBe(400);
+    expect(await status([{ type: "audio/mpeg", data: PNG }])).toBe(400);
+    expect(await status([{ type: "image/png", data: "not base64!" }])).toBe(400);
+    expect(await status([{ type: "image/png", data: PDF }])).toBe(400);
+    expect(await status([{ type: "application/pdf", data: PNG }])).toBe(400);
+    expect(await status([{ type: "image/png" }])).toBe(400);
+    expect(await status(Array.from({ length: 11 }, () => ({ type: "image/png", data: PNG })))).toBe(400);
+  });
+
+  it("refuses a picture larger than Claude accepts", async () => {
+    const { d } = deps();
+    const big = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(5 * 1024 * 1024)]).toString("base64");
+    expect((await handleGatewayRequest(withFiles([{ type: "image/png", data: big }]), d)).status).toBe(413);
+  });
+
+  it("does not let the fallback model answer about files it cannot see", async () => {
+    let fellBack = false;
+    const { d } = deps({
+      claude: { ask: async () => ({ ok: false, reason: "failed", error: "x" }) },
+      fallback: async () => ((fellBack = true), { ok: true, text: "guess", model: "gemma3:1b" }),
+    });
+    const response = await handleGatewayRequest(withFiles([{ type: "image/png", data: PNG }]), d);
+    expect(response.status).toBe(503);
+    expect(fellBack).toBe(false);
+  });
+
+  it("reads a large body only for an app allowed to send files", () => {
+    expect(bodyLimitFor(false)).toBe(MAX_BODY_BYTES);
+    expect(bodyLimitFor(true)).toBe(MAX_FILES_BODY_BYTES);
+    expect(MAX_FILES_BODY_BYTES).toBeGreaterThan(MAX_BODY_BYTES);
+  });
+});
+

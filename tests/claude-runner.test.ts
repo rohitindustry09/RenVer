@@ -41,6 +41,12 @@ function fakeSpawn(script: Script) {
   return { spawn, children };
 }
 
+/** The text the app sent, read back from the JSON line on stdin. */
+const textOf = (child: FakeChild): string => {
+  const content = (JSON.parse(child.input) as { message: { content: { type: string; text?: string }[] } }).message.content;
+  return content.find((block) => block.type === "text")?.text ?? "";
+};
+
 const answer = (text: string) => (child: FakeChild) => {
   child.stdout.write(JSON.stringify({ type: "result", is_error: false, result: text }));
   setImmediate(() => child.emit("close", 0));
@@ -255,12 +261,12 @@ describe("one conversation per app", () => {
     const second = runner.ask(null, "two", { key: "a", session: { id: ID } });
     await new Promise((r) => setTimeout(r, 5));
     expect(pending).toHaveLength(1);
-    expect(pending[0]!.input).toBe("one");
+    expect(textOf(pending[0]!)).toBe("one");
     answer("1")(pending[0]!);
     expect(await first).toMatchObject({ ok: true, text: "1" });
     await new Promise((r) => setTimeout(r, 5));
     expect(pending).toHaveLength(2);
-    expect(pending[1]!.input).toBe("two");
+    expect(textOf(pending[1]!)).toBe("two");
     answer("2")(pending[1]!);
     expect(await second).toMatchObject({ ok: true, text: "2" });
   });
@@ -297,6 +303,18 @@ describe("one conversation per app", () => {
     const { runner, children } = make(answer("ok"), { sandboxDir: (key) => `C:\\sandbox\\${key || "test"}` });
     await runner.ask(null, "hi", { key: "p1", session: { id: ID } });
     expect(children[0]!.options.cwd).toBe("C:\\sandbox\\p1");
+  });
+});
+
+describe("pictures and PDFs", () => {
+  it("sends them to Claude Code on stdin with the request, never as files or arguments", async () => {
+    const { runner, children } = make(answer("Red"));
+    const data = "iVBORw0KGgo=";
+    const result = await runner.ask(null, "What colour?", { attachments: [{ type: "image/png", data }] });
+    expect(result).toMatchObject({ ok: true, text: "Red" });
+    const content = (JSON.parse(children[0]!.input) as { message: { content: { type: string }[] } }).message.content;
+    expect(content.map((block) => block.type)).toEqual(["image", "text"]);
+    expect(children[0]!.args.join(" ")).not.toContain(data);
   });
 });
 

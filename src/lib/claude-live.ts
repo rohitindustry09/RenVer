@@ -199,6 +199,7 @@ export function gatewayDeps(): GatewayDeps {
     },
     sessionFor,
     resetSession: resetConversation,
+    allowsFiles: appAllowsFiles,
   };
 }
 
@@ -218,6 +219,12 @@ function sessionFor(projectId: string): string | null {
   const sessionId = newSessionId();
   updateProjectClaude(projectId, { ...claude, sessionId });
   return sessionId;
+}
+
+/** Whether the app may send pictures and PDFs: only when Claude is on for it and files were switched on too. */
+export function appAllowsFiles(projectId: string): boolean {
+  const claude = getProject(projectId)?.config.claude;
+  return claude?.enabled === true && claude.allowFiles === true;
 }
 
 /** Starts a new conversation for the app and deletes the old one. */
