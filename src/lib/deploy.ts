@@ -33,6 +33,7 @@ import { imageTagFor } from "./image-tag";
 import { afterStart } from "./deploy-hooks";
 import { templateCapabilities, templateEnv } from "./wordpress-env";
 import { joinLinkedDatabases } from "./isolation";
+import { projectClaudeEnv } from "./claude-live";
 import { projectAiEnv } from "./ollama-live";
 
 export { imageTagFor };
@@ -172,6 +173,8 @@ async function buildAndStart(
   const aiEnv = await projectAiEnv(project);
   if (Object.keys(aiEnv).length > 0) log(`Local AI (Ollama) is on for this app: it gets OLLAMA_URL, OLLAMA_MODEL (${aiEnv.OLLAMA_MODEL}) and OLLAMA_AVAILABLE.`);
   else if (project.config.ollama?.enabled) log("Local AI is switched on for this app, but Ollama is not installed, not running or has no model, so no OLLAMA_* variables were set. Fix that on the Local AI page and redeploy.");
+  const claudeEnv = projectClaudeEnv(project);
+  if (Object.keys(claudeEnv).length > 0) log("Claude is on for this app: it gets RENVER_AI_URL, RENVER_AI_TOKEN and RENVER_AI_AVAILABLE (the token is not shown).");
   if (project.config.dns?.length) log(`Using DNS servers ${project.config.dns.join(", ")} for this app.`);
   await dockerRun({
     name: container,
@@ -179,7 +182,7 @@ async function buildAndStart(
     hostPort,
     containerPort,
     projectId: project.id,
-    runtimeEnv: { ...env, ...aiEnv },
+    runtimeEnv: { ...env, ...aiEnv, ...claudeEnv },
     limits: effectiveLimits(getLimits(), project.config.limits),
     network,
     volumes: (project.config.storage ?? []).map((path) => ({ name: volumeName(project.id, path), path })),

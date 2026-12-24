@@ -1,4 +1,5 @@
 import { audited } from "@/lib/audited";
+import { forgetTokenCache } from "@/lib/claude-live";
 import { fail, failFrom, ok, publicProject } from "@/lib/api";
 import { config } from "@/lib/config";
 import { serverAddresses } from "@/lib/domains";
@@ -72,6 +73,7 @@ async function handleDELETE(_request: Request, { params }: Context) {
     for (const path of project.config.storage ?? []) await dockerRemoveVolume(volumeName(id, path)).catch(() => undefined);
     deleteProject(id);
     forgetWebhookSecret(id);
+    forgetTokenCache();
     await syncProxy(() => undefined);
     return ok({ deleted: id });
   } catch (error) {

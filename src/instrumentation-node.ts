@@ -20,6 +20,10 @@ export async function startBackgroundWork(): Promise<void> {
 `);
   });
 
+  // The private AI address apps with Claude switched on use. It refuses everything without an app's own token.
+  const { startAiGateway } = await import("./lib/ai-gateway-server");
+  startAiGateway();
+
   const { startWatchdog } = await import("./lib/watchdog");
   // The watchdog's first pass re-syncs routes and restarts anything that died while the panel was down.
   startWatchdog();

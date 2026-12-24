@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { AiJobs } from "@/components/ai/AiJobs";
 import { AiModels } from "@/components/ai/AiModels";
 import { AiStatusCard } from "@/components/ai/AiStatusCard";
+import { ClaudeCard } from "@/components/ai/ClaudeCard";
 import { RowsSkeleton } from "@/components/Skeleton";
 import { useFetch } from "@/hooks/useFetch";
 import type { OllamaJob } from "@/lib/ollama-jobs";
@@ -35,7 +36,7 @@ export default function LocalAiPage() {
       <div className="page-head">
         <div className="stack-sm">
           <h1 className="h1">Local AI</h1>
-          <p className="sub">Optional. Run AI models on this computer with Ollama and let your apps use them for free.</p>
+          <p className="sub">Optional. Let your apps use Claude through Claude Code on this computer, or run models locally with Ollama.</p>
         </div>
       </div>
       <div className="stack">
@@ -43,6 +44,7 @@ export default function LocalAiPage() {
         {!overview.data && !overview.error && <RowsSkeleton label="Loading Local AI" />}
         {overview.data && (
           <>
+            <ClaudeCard localModels={overview.data.models.map((m) => m.name)} />
             <AiStatusCard overview={overview.data} isInstalling={running.some((j) => j.kind !== "pull")} onChanged={refresh} />
             <AiJobs jobs={list} onChanged={refresh} />
             <AiModels overview={overview.data} downloading={running.filter((j) => j.kind === "pull").map((j) => j.model ?? "")} onChanged={refresh} />

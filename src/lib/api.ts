@@ -42,10 +42,12 @@ export interface ProjectListItem extends PublicProject {
   lastDeploy: { id: string; status: string; createdAt: string; finishedAt: string | null } | null;
 }
 
-export type PublicProject = Omit<Project, "envEncrypted"> & { hasEnv: boolean };
+export type PublicConfig = Omit<Project["config"], "claude"> & { claude?: { enabled: boolean } };
+export type PublicProject = Omit<Project, "envEncrypted" | "config"> & { config: PublicConfig; hasEnv: boolean };
 
-/** Strips secrets before a project is sent to the browser. */
+/** Strips secrets before a project is sent to the browser: the variables, and the app's encrypted AI token. */
 export function publicProject(project: Project): PublicProject {
-  const { envEncrypted, ...rest } = project;
-  return { ...rest, hasEnv: envEncrypted !== null };
+  const { envEncrypted, config, ...rest } = project;
+  const { claude, ...otherConfig } = config;
+  return { ...rest, config: claude ? { ...otherConfig, claude: { enabled: claude.enabled } } : otherConfig, hasEnv: envEncrypted !== null };
 }

@@ -9,8 +9,8 @@ const DEFAULT_BRIDGE_ADDRESS = "172.17.0.1";
 const LOOPBACK = "127.0.0.1";
 const KEEP_ALIVE = "1h";
 
-/** Where Ollama listens when RenVer starts it. Never every network: that would put the model on the internet. */
-function bindAddress(platform: string, bridgeAddress: string | null): string {
+/** Where Ollama (and RenVer's AI gateway) listen. Never every network: that would put them on the internet. */
+export function bindAddress(platform: string, bridgeAddress: string | null): string {
   if (platform !== "linux") return LOOPBACK;
   return bridgeAddress && net.isIPv4(bridgeAddress) && bridgeAddress !== "0.0.0.0" ? bridgeAddress : DEFAULT_BRIDGE_ADDRESS;
 }

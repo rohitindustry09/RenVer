@@ -9,6 +9,7 @@ import { ConfirmDialog } from "../ConfirmDialog";
 import { RuntimeLogs } from "./RuntimeLogs";
 import { RuntimeResources } from "./RuntimeResources";
 import { AiCard } from "./AiCard";
+import { ClaudeAppCard } from "./ClaudeAppCard";
 import { DnsCard } from "./DnsCard";
 import { StorageCard } from "./StorageCard";
 
@@ -90,6 +91,7 @@ export function RuntimeTab({ project, onChanged }: Props) {
 
       <DnsCard key={`dns:${JSON.stringify(project.config.dns ?? [])}`} project={project} onSaved={onChanged} />
       <AiCard key={`ai:${JSON.stringify(project.config.ollama ?? null)}`} project={project} onSaved={onChanged} />
+      <ClaudeAppCard project={project} onSaved={onChanged} />
       <RuntimeLogs projectId={project.id} canRead={hasContainer} />
     </div>
   );

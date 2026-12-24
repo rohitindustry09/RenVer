@@ -15,6 +15,8 @@ interface Deps {
 const QUICK_TIMEOUT_MS = 2000;
 /** A model on a computer without a graphics card can need a while for its first answer. */
 const CHAT_TIMEOUT_MS = 120_000;
+/** A full answer, not a test, may be long. */
+const COMPLETE_TIMEOUT_MS = 300_000;
 const KEEP_ALIVE = "1h";
 /** The test asks for a few words only. */
 const TEST_REPLY_TOKENS = 24;
@@ -75,6 +77,19 @@ export function createOllamaClient(deps: Deps) {
       }
       const reply = typeof said.message?.content === "string" ? said.message.content.trim() : "";
       return { ok: true, reply, ms: deps.now() - started };
+    },
+
+    /** A full answer for an app (the fallback when Claude Code cannot answer). Optional instructions go in as the system message. */
+    async complete(model: string, system: string | null, prompt: string): Promise<ChatResult> {
+      const server = await version();
+      if (!server.running) return { ok: false, error: "Ollama is not running." };
+      const started = deps.now();
+      const messages = [...(system ? [{ role: "system", content: system }] : []), { role: "user", content: prompt }];
+      const answer = await post(server.baseUrl, "/api/chat", { model, messages, stream: false, keep_alive: KEEP_ALIVE }, COMPLETE_TIMEOUT_MS);
+      if (!answer) return { ok: false, error: "The local model took too long to answer." };
+      const said = (answer.body as { error?: unknown; message?: { content?: unknown } } | null) ?? {};
+      if (answer.status !== 200) return { ok: false, error: typeof said.error === "string" ? trimError(said.error) : `Ollama answered with an error (${answer.status}).` };
+      return { ok: true, reply: typeof said.message?.content === "string" ? said.message.content : "", ms: deps.now() - started };
     },
 
     /** Loads a model into memory and keeps it there, so the first real request is not slow. Never throws. */

@@ -109,3 +109,27 @@ describe("warm", () => {
     await expect(make({}).client.warm("x")).resolves.toBeUndefined();
   });
 });
+
+describe("complete", () => {
+  const up = { "http://127.0.0.1:11434/api/version": { body: { version: "0.5.0" } } };
+
+  it("sends the instructions as a system message and returns the whole answer, with no length cap", async () => {
+    const { client, calls } = make({ ...up, "http://127.0.0.1:11434/api/chat": { body: { message: { content: "A long answer." } } } });
+    expect(await client.complete("gemma3:1b", "Be brief.", "hello")).toMatchObject({ ok: true, reply: "A long answer." });
+    const chat = calls.find((c) => c.url.endsWith("/api/chat"))!.body as { messages: unknown[]; options?: unknown };
+    expect(chat.messages).toEqual([{ role: "system", content: "Be brief." }, { role: "user", content: "hello" }]);
+    expect(chat.options).toBeUndefined();
+  });
+
+  it("leaves out the system message when there are no instructions", async () => {
+    const { client, calls } = make({ ...up, "http://127.0.0.1:11434/api/chat": { body: { message: { content: "ok" } } } });
+    await client.complete("m", null, "hi");
+    expect((calls.find((c) => c.url.endsWith("/api/chat"))!.body as { messages: unknown[] }).messages).toEqual([{ role: "user", content: "hi" }]);
+  });
+
+  it("reports Ollama being down or answering with an error", async () => {
+    expect(await make({}).client.complete("m", null, "hi")).toEqual({ ok: false, error: "Ollama is not running." });
+    const { client } = make({ ...up, "http://127.0.0.1:11434/api/chat": { status: 500, body: { error: "out of memory" } } });
+    expect(await client.complete("m", null, "hi")).toEqual({ ok: false, error: "out of memory" });
+  });
+});

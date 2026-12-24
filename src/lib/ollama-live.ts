@@ -24,7 +24,7 @@ const DEFAULT_MODEL_KEY = "ollama:default_model";
 const LOOPBACK = "127.0.0.1";
 
 /** The address containers use to reach this machine on Linux (Docker's bridge), if Docker has made one. */
-function bridgeAddress(): string | null {
+export function bridgeAddress(): string | null {
   const found = os.networkInterfaces().docker0?.find((entry) => entry.family === "IPv4");
   return found?.address ?? null;
 }
