@@ -4,6 +4,7 @@ import { getProject, updateProjectEnv } from "@/lib/db";
 import { applyEnvChanges } from "@/lib/env-merge";
 import { decryptEnv, encryptEnv } from "@/lib/secrets";
 import { parseEnv } from "@/lib/validate";
+import { providedVariables } from "@/lib/provided-env";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,12 +14,16 @@ type Context = { params: Promise<{ id: string }> };
 const NOT_FOUND = () => Object.assign(new Error("Project not found."), { status: 404 });
 const BUSY = () => Object.assign(new Error("A deploy is in progress. Try again when it finishes."), { status: 409 });
 
-/** The names of the variables that are set. Their values are never sent back to the browser. */
+/**
+ * The names of the variables that are set, and of those RenVer adds on each deploy. Values are never sent back to the
+ * browser.
+ */
 export async function GET(_request: Request, { params }: Context) {
   try {
     const project = getProject((await params).id);
     if (!project) throw NOT_FOUND();
-    return ok({ keys: Object.keys(decryptEnv(project.envEncrypted)).sort() });
+    const keys = Object.keys(decryptEnv(project.envEncrypted)).sort();
+    return ok({ keys, provided: providedVariables(project.config, keys) });
   } catch (error) {
     return failFrom(error);
   }

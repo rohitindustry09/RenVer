@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useFetch } from "@/hooks/useFetch";
 import { api } from "@/lib/client-api";
 import { rowsToEnv, type EnvRow } from "@/lib/env-text";
+import type { ProvidedVariable } from "@/lib/provided-env";
 import { ConfirmDelete } from "../ConfirmDelete";
 import { EnvEditor } from "../new/EnvEditor";
 import { AutoDeployCard } from "./AutoDeployCard";
@@ -39,7 +40,7 @@ export function SettingsTab({ detail, onRedeploy, onChanged }: Props) {
   const [busy, setBusy] = useState<"save" | "redeploy" | "delete" | null>(null);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
-  const { data: keysData, reload: reloadKeys } = useFetch<{ keys: string[] }>(`/api/projects/${project.id}/env`);
+  const { data: keysData, reload: reloadKeys } = useFetch<{ keys: string[]; provided?: ProvidedVariable[] }>(`/api/projects/${project.id}/env`);
   const env = rowsToEnv(rows);
   const isDeploying = project.status === "deploying";
   const c = project.config;
@@ -95,6 +96,7 @@ export function SettingsTab({ detail, onRedeploy, onChanged }: Props) {
           <EnvVarList
             projectId={project.id}
             keys={keysData?.keys ?? []}
+            provided={keysData?.provided ?? []}
             disabled={isDeploying}
             onChanged={(text) => {
               setMessage({ kind: "ok", text });
