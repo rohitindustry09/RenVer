@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { REQUIRED_FLAGS, claudeChildEnv, stdinFor, findClaude, lockedClaudeArgs, missingRequiredFlags, parseClaudeFlags, parseClaudeOutput, parseClaudeVersion, validateClaudeModel } from "@/lib/claude-cli";
+import { REQUIRED_FLAGS, claudeChildEnv, isSessionId, sessionProblem, stdinFor, findClaude, lockedClaudeArgs, missingRequiredFlags, parseClaudeFlags, parseClaudeOutput, parseClaudeVersion, validateClaudeModel } from "@/lib/claude-cli";
 
 const existsIn = (files: string[]) => (file: string) => files.includes(file);
 
@@ -193,3 +193,45 @@ describe("stdinFor", () => {
     expect(text.indexOf("Be brief.")).toBeLessThan(text.indexOf("hello"));
   });
 });
+
+describe("app sessions", () => {
+  const ID = "448b36f8-879c-4cbe-b10f-6c79a96ded6a";
+  const FLAGS = new Set(REQUIRED_FLAGS);
+
+  it("starts an app's conversation under its own session id, and saves it", () => {
+    const args = lockedClaudeArgs({ model: null, flags: FLAGS, session: { id: ID, resume: false } });
+    expect(args[args.indexOf("--session-id") + 1]).toBe(ID);
+    expect(args).not.toContain("--no-session-persistence");
+    expect(args).not.toContain("--resume");
+  });
+
+  it("continues an app's conversation with --resume", () => {
+    const args = lockedClaudeArgs({ model: null, flags: FLAGS, session: { id: ID, resume: true } });
+    expect(args[args.indexOf("--resume") + 1]).toBe(ID);
+    expect(args).not.toContain("--session-id");
+    expect(args).not.toContain("--no-session-persistence");
+  });
+
+  it("keeps the full lockdown in a session", () => {
+    const args = lockedClaudeArgs({ model: null, flags: FLAGS, session: { id: ID, resume: true } });
+    expect(args[args.indexOf("--tools") + 1]).toBe("");
+    expect(args).toEqual(expect.arrayContaining(["--safe-mode", "--restricted", "--disable-slash-commands", "--strict-mcp-config"]));
+  });
+
+  it("refuses a session id that is not a UUID, so nothing odd reaches the command line", () => {
+    expect(isSessionId(ID)).toBe(true);
+    expect(isSessionId("../../x")).toBe(false);
+    expect(isSessionId(`${ID} --tools Bash`)).toBe(false);
+    expect(() => lockedClaudeArgs({ model: null, flags: FLAGS, session: { id: "--tools", resume: true } })).toThrow();
+  });
+
+  it("needs a Claude Code that can start and resume sessions", () => {
+    expect(REQUIRED_FLAGS).toEqual(expect.arrayContaining(["--session-id", "--resume"]));
+  });
+
+  it("recognises Claude Code saying the session does not exist yet", () => {
+    expect(sessionProblem(`No conversation found with session ID: ${ID}`)).toBe("missing");
+    expect(sessionProblem("Not logged in")).toBeNull();
+  });
+});
+

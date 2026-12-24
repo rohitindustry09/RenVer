@@ -21,8 +21,11 @@ export interface ProjectConfig {
   dns?: string[];
   /** Local AI (Ollama) for this app. Only these settings are saved and backed up, never the models themselves. */
   ollama?: { enabled: boolean; model?: string | null };
-  /** Claude (through the Claude Code CLI) for this app. The app's own gateway token is kept encrypted, never in plain text. */
-  claude?: { enabled: boolean; tokenEncrypted: string };
+  /**
+   * Claude (through the Claude Code CLI) for this app. The app's own gateway token is kept encrypted, never in plain text.
+   * sessionId names the app's one conversation with Claude (Claude Code keeps the conversation itself).
+   */
+  claude?: ProjectClaude;
   /** Set when RenVer built the project from one of its own templates (see wordpress-site.ts), not from the person's code. */
   template?: "wordpress";
   kind: "server" | "static";
@@ -341,8 +344,14 @@ export function updateProjectOllama(id: string, ollama: { enabled: boolean; mode
   open().prepare("UPDATE projects SET config = ? WHERE id = ?").run(JSON.stringify(next), id);
 }
 
+export interface ProjectClaude {
+  enabled: boolean;
+  tokenEncrypted: string;
+  sessionId?: string;
+}
+
 /** Switches Claude on (with this app's encrypted token) or off (the token is forgotten, so it stops working at once). */
-export function updateProjectClaude(id: string, claude: { enabled: boolean; tokenEncrypted: string } | null): void {
+export function updateProjectClaude(id: string, claude: ProjectClaude | null): void {
   const current = getProject(id);
   if (!current) return;
   const { claude: _old, ...rest } = current.config;

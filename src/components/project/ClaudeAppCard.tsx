@@ -27,13 +27,13 @@ export function ClaudeAppCard({ project, onSaved }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
-  const save = async (enabled: boolean) => {
+  const send = async (body: { enabled: boolean } | { reset: true }, done: string) => {
     setIsBusy(true);
     setError(null);
     setNote(null);
     try {
-      await api(`/api/projects/${project.id}/claude`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled }) });
-      setNote(enabled ? "Saved. Press Redeploy so the app gets its address and token." : "Switched off. The app's old token stopped working now.");
+      await api(`/api/projects/${project.id}/claude`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      setNote(done);
       await reload();
       onSaved();
     } catch (e) {
@@ -42,6 +42,10 @@ export function ClaudeAppCard({ project, onSaved }: Props) {
       setIsBusy(false);
     }
   };
+
+  const handleToggle = (enabled: boolean) =>
+    void send({ enabled }, enabled ? "Saved. Press Redeploy so the app gets its address and token." : "Switched off. The app's old token stopped working now, and its conversation was deleted.");
+  const handleReset = () => void send({ reset: true }, "Started a new conversation. Claude no longer remembers this app's earlier requests.");
 
   const ready = Boolean(data && data.gatewayListening && (data.claudeInstalled || data.fallbackModel));
 
@@ -60,7 +64,7 @@ export function ClaudeAppCard({ project, onSaved }: Props) {
               </span>
             </div>
             <label className="status-line" style={{ alignItems: "center" }}>
-              <input type="checkbox" checked={data.enabled} disabled={isBusy} onChange={(e) => void save(e.target.checked)} />
+              <input type="checkbox" checked={data.enabled} disabled={isBusy} onChange={(e) => handleToggle(e.target.checked)} />
               <span>Use Claude</span>
             </label>
             <p className="small muted">
@@ -68,6 +72,17 @@ export function ClaudeAppCard({ project, onSaved }: Props) {
                 ? <>The app gets <span className="mono">RENVER_AI_URL</span>, its own <span className="mono">RENVER_AI_TOKEN</span> and <span className="mono">RENVER_AI_AVAILABLE=true</span>. It sends <span className="mono">POST /v1/ask</span> with <span className="mono">{"{ \"prompt\": \"...\" }"}</span>.</>
                 : "When this is off the app gets none of these, and any old token is refused."}
             </p>
+            {data.enabled && (
+              <>
+                <p className="small muted">
+                  This app has one conversation with Claude, so Claude remembers its earlier requests. Everyone using the app shares it.
+                  The app can start over with <span className="mono">POST /v1/reset</span>. Answers from the fallback model are not part of it.
+                </p>
+                <div>
+                  <button type="button" className="btn sm" disabled={isBusy} onClick={handleReset}>Start a new conversation</button>
+                </div>
+              </>
+            )}
           </>
         )}
         {error && <p className="notice error" role="alert">{error}</p>}

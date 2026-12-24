@@ -4,10 +4,13 @@ import type { AskOptions, AskResult } from "./claude-runner";
 
 /**
  * The private AI address apps get (RENVER_AI_URL). It answers only on this computer (or the Docker bridge on Linux), only
- * with an app's own token, never to a web browser, and it keeps nothing: no prompt or answer is logged or saved.
+ * with an app's own token, and never to a web browser. Nothing is logged. Each app has one conversation with Claude:
+ * Claude Code keeps it (in its own session files) so later requests remember earlier ones, until the app resets it.
+ * Answers from the fallback model are not part of that conversation.
  *
  *   POST /v1/ask     { "prompt": "...", "system": "optional instructions" }
  *                    -> { ok: true, text, source: "claude" | "fallback", model }
+ *   POST /v1/reset   -> { ok: true }   (starts a new conversation; the old one is deleted)
  *   GET  /v1/health  -> { ok: true, claude, fallbackModel }
  */
 
@@ -72,6 +75,10 @@ export interface GatewayDeps {
   claudeInstalled: () => boolean;
   /** Counts what happened (never what was asked). */
   record: (event: GatewayEvent) => void;
+  /** The app's conversation (a session id), or null to answer without one. */
+  sessionFor: (projectId: string) => string | null;
+  /** Starts a new conversation for the app and deletes the old one. */
+  resetSession: (projectId: string) => void;
 }
 
 export interface GatewayRequest {
@@ -151,13 +158,21 @@ export async function handleGatewayRequest(request: GatewayRequest, deps: Gatewa
   if (request.method === "GET" && request.path === "/v1/health") {
     return { status: 200, body: { ok: true, claude: deps.claudeInstalled(), fallbackModel: deps.fallbackModel() } };
   }
-  if (request.method !== "POST" || request.path !== "/v1/ask") return refuse(404, "Use POST /v1/ask or GET /v1/health.");
+  const isAsk = request.method === "POST" && request.path === "/v1/ask";
+  const isReset = request.method === "POST" && request.path === "/v1/reset";
+  if (!isAsk && !isReset) return refuse(404, "Use POST /v1/ask, POST /v1/reset or GET /v1/health.");
   if (!deps.allow(projectId)) return refuse(429, "Too many AI requests from this app. Wait a minute.");
+  if (isReset) {
+    deps.resetSession(projectId);
+    return { status: 200, body: { ok: true } };
+  }
 
   const parsed = parseAsk(request.body);
   if (!parsed.ok) return parsed.response;
   // Checked again when its turn comes, so a request from an app switched off while it waited never runs.
   const token = bearerToken(request.authorization) ?? "";
   const stillAllowed = () => deps.findProject(token) === projectId;
-  return answer(parsed.prompt, parsed.system, { key: projectId, signal: request.signal, stillAllowed }, deps);
+  const sessionId = deps.sessionFor(projectId);
+  const options: AskOptions = { key: projectId, signal: request.signal, stillAllowed, ...(sessionId ? { session: { id: sessionId } } : {}) };
+  return answer(parsed.prompt, parsed.system, options, deps);
 }

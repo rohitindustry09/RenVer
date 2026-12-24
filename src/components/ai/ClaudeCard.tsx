@@ -108,8 +108,9 @@ export function ClaudeCard({ localModels }: Props) {
               {" "}{data.appsUsingIt} app{data.appsUsingIt === 1 ? "" : "s"} use it.
             </p>
             <p className="small muted">
-              Claude Code runs with no tools, no plugins, no settings files and no saved sessions, so it can only answer with text.
-              RenVer never logs or keeps prompts or answers. Prompts sent to Claude are processed by Anthropic; only the local fallback model keeps everything on this computer.
+              Claude Code runs with no tools, no plugins and no settings files, so it can only answer with text.
+              Each app has one conversation, which Claude Code keeps on this computer until the app starts a new one or Claude is switched off for it.
+              RenVer itself never logs prompts or answers. Prompts sent to Claude are processed by Anthropic; only the local fallback model keeps everything on this computer.
             </p>
           </>
         )}

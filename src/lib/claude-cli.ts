@@ -18,6 +18,7 @@ const BASE_SYSTEM_PROMPT = [
   "You are the AI service of one app hosted on RenVer. Requests come from that app's own code.",
   "You have no tools: you cannot run commands, read or write files, browse the web or contact anyone. Answer with text only.",
   "Never say you did something you cannot do. The message may start with the app's instructions; follow them for the task and the format.",
+  "Earlier messages in this conversation came from the same app.",
 ].join("\n");
 
 /** CLAUDE_PATH may name the program or the folder that holds it. */
@@ -89,8 +90,24 @@ export function stdinFor(appInstructions: string | null, prompt: string): string
  */
 export const REQUIRED_FLAGS = [
   "--tools", "--disallowedTools", "--strict-mcp-config", "--no-session-persistence", "--system-prompt", "--permission-mode",
-  "--safe-mode", "--restricted", "--disable-slash-commands",
+  "--safe-mode", "--restricted", "--disable-slash-commands", "--session-id", "--resume",
 ];
+
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A session id is a UUID and nothing else, so it can never smuggle another flag onto the command line. */
+export const isSessionId = (value: unknown): value is string => typeof value === "string" && SESSION_ID.test(value);
+
+/** An app's conversation: its session id, and whether it already exists (resume it) or not (start it). */
+export interface SessionArgs {
+  id: string;
+  resume: boolean;
+}
+
+/** "missing" when Claude Code says the session to resume does not exist (yet). */
+export function sessionProblem(output: string): "missing" | null {
+  return /no conversation found with session id/i.test(output) ? "missing" : null;
+}
 /** Turns off every hook from the user's own settings as well (belt and braces with --safe-mode). */
 const NO_HOOKS = JSON.stringify({ disableAllHooks: true });
 
@@ -103,16 +120,23 @@ export function missingRequiredFlags(flags: ReadonlySet<string>): string[] {
   return REQUIRED_FLAGS.filter((flag) => !flags.has(flag));
 }
 
+function sessionFlags(session: SessionArgs | undefined): string[] {
+  if (!session) return ["--no-session-persistence"];
+  if (!isSessionId(session.id)) throw new Error("The app's session id is not valid.");
+  return session.resume ? ["--resume", session.id] : ["--session-id", session.id];
+}
+
 /**
- * The arguments for one answer: only fixed text and the chosen model alias. The app's instructions and request are not
- * here; they are written to stdin (see stdinFor). `flags` is what the installed version knows.
+ * The arguments for one answer: only fixed text, the chosen model alias and the app's session id (a UUID). The app's
+ * instructions and request are not here; they are written to stdin (see stdinFor). `flags` is what the installed
+ * version knows. Without a session nothing is saved; with one, the app's conversation is kept so it can be resumed.
  */
-export function lockedClaudeArgs(input: { model: ClaudeModel | null; flags: ReadonlySet<string> }): string[] {
+export function lockedClaudeArgs(input: { model: ClaudeModel | null; flags: ReadonlySet<string>; session?: SessionArgs }): string[] {
   return [
     "-p",
     "--output-format",
     "json",
-    "--no-session-persistence",
+    ...sessionFlags(input.session),
     "--safe-mode",
     "--restricted",
     "--disable-slash-commands",

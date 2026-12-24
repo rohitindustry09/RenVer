@@ -3,6 +3,7 @@ import { AI_GATEWAY_PORT, bearerToken, preAuthorize, createRateLimiter, handleGa
 
 const TOKEN = newAppToken();
 const entries = [{ projectId: "p1", hash: hashToken(TOKEN) }];
+const SESSION = "448b36f8-879c-4cbe-b10f-6c79a96ded6a";
 
 function deps(over: Partial<GatewayDeps> = {}) {
   const events: string[] = [];
@@ -15,6 +16,8 @@ function deps(over: Partial<GatewayDeps> = {}) {
     fallbackModel: () => "gemma3:1b",
     claudeInstalled: () => true,
     record: (event) => events.push(event),
+    sessionFor: () => SESSION,
+    resetSession: () => undefined,
     ...over,
   };
   return { d, events, asked };
@@ -136,6 +139,30 @@ describe("handleGatewayRequest", () => {
     expect(seen.key).toBe("p1");
     expect(seen.signal).toBe(signal);
     expect(seen.stillAllowed?.()).toBe(true);
+  });
+
+  it("keeps each app in its own conversation", async () => {
+    let seen: { session?: { id: string } } = {};
+    const { d } = deps({ claude: { ask: async (_s, _p, options) => ((seen = options ?? {}), { ok: true, text: "x", ms: 1 }) } });
+    await handleGatewayRequest(ask({ prompt: "hi" }), d);
+    expect(seen.session).toEqual({ id: SESSION });
+  });
+
+  it("lets an app start a new conversation with POST /v1/reset", async () => {
+    const reset: string[] = [];
+    const { d, asked } = deps({ resetSession: (projectId) => reset.push(projectId) });
+    const response = await handleGatewayRequest(ask("", { path: "/v1/reset" }), d);
+    expect(response).toEqual({ status: 200, body: { ok: true } });
+    expect(reset).toEqual(["p1"]);
+    expect(asked).toEqual([]);
+  });
+
+  it("never lets a request without the app's token reset its conversation", async () => {
+    const reset: string[] = [];
+    const { d } = deps({ resetSession: (projectId) => reset.push(projectId) });
+    expect((await handleGatewayRequest(ask("", { path: "/v1/reset", authorization: "Bearer rva_wrong" }), d)).status).toBe(401);
+    expect((await handleGatewayRequest(ask("", { path: "/v1/reset", origin: "http://evil.example" }), d)).status).toBe(403);
+    expect(reset).toEqual([]);
   });
 
   it("does not fall back when the app itself hung up", async () => {

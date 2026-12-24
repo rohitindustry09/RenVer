@@ -204,3 +204,99 @@ describe("createClaudeRunner", () => {
     expect(await runner.ask(null, "hi")).toMatchObject({ ok: true, text: "नमस्ते 👋" });
   });
 });
+
+describe("one conversation per app", () => {
+  const ID = "448b36f8-879c-4cbe-b10f-6c79a96ded6a";
+  const known = new Set<string>();
+  // Behaves like Claude Code: --resume of an unknown session fails, --session-id creates it.
+  const sessionAware = (child: FakeChild) => {
+    const resumeAt = child.args.indexOf("--resume");
+    const startAt = child.args.indexOf("--session-id");
+    if (resumeAt >= 0 && !known.has(child.args[resumeAt + 1]!)) {
+      child.stderr.write(`No conversation found with session ID: ${child.args[resumeAt + 1]}`);
+      setImmediate(() => child.emit("close", 1));
+      return;
+    }
+    if (startAt >= 0) known.add(child.args[startAt + 1]!);
+    answer("ok")(child);
+  };
+
+  it("starts the app's session when it does not exist yet, then resumes it", async () => {
+    known.clear();
+    const { runner, children } = make(sessionAware);
+    expect(await runner.ask(null, "first", { key: "a", session: { id: ID } })).toMatchObject({ ok: true });
+    expect(await runner.ask(null, "second", { key: "a", session: { id: ID } })).toMatchObject({ ok: true });
+    const flagsUsed = children.map((c) => (c.args.includes("--resume") ? "resume" : c.args.includes("--session-id") ? "start" : "none"));
+    expect(flagsUsed).toEqual(["resume", "start", "resume"]);
+    expect(children.every((c) => !c.args.includes("--no-session-persistence"))).toBe(true);
+  });
+
+  it("resumes an existing session straight away", async () => {
+    known.clear();
+    known.add(ID);
+    const { runner, children } = make(sessionAware);
+    expect(await runner.ask(null, "hi", { key: "a", session: { id: ID } })).toMatchObject({ ok: true });
+    expect(children).toHaveLength(1);
+    expect(children[0]!.args).toContain("--resume");
+  });
+
+  it("saves nothing for a request without a session, such as the panel's test", async () => {
+    const { runner, children } = make(answer("ok"));
+    await runner.ask(null, "hi");
+    expect(children[0]!.args).toContain("--no-session-persistence");
+  });
+
+  it("answers one request at a time in a conversation, in order", async () => {
+    known.clear();
+    known.add(ID);
+    const pending: FakeChild[] = [];
+    const { runner } = make((child) => pending.push(child), { maxConcurrent: 2 });
+    const first = runner.ask(null, "one", { key: "a", session: { id: ID } });
+    const second = runner.ask(null, "two", { key: "a", session: { id: ID } });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(pending).toHaveLength(1);
+    expect(pending[0]!.input).toBe("one");
+    answer("1")(pending[0]!);
+    expect(await first).toMatchObject({ ok: true, text: "1" });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(pending).toHaveLength(2);
+    expect(pending[1]!.input).toBe("two");
+    answer("2")(pending[1]!);
+    expect(await second).toMatchObject({ ok: true, text: "2" });
+  });
+
+  it("still lets two different apps run at the same time", async () => {
+    const pending: FakeChild[] = [];
+    const { runner } = make((child) => pending.push(child), { maxConcurrent: 2 });
+    const a = runner.ask(null, "a", { key: "a", session: { id: ID } });
+    const b = runner.ask(null, "b", { key: "b", session: { id: "11111111-2222-4333-8444-555555555555" } });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(pending).toHaveLength(2);
+    pending.forEach((child) => answer("x")(child));
+    await Promise.all([a, b]);
+  });
+
+  it("lets a request waiting behind its app's earlier one leave when the app hangs up", async () => {
+    const pending: FakeChild[] = [];
+    const { runner } = make((child) => pending.push(child), { maxConcurrent: 2 });
+    const first = runner.ask(null, "one", { key: "a", session: { id: ID } });
+    const gone = new AbortController();
+    const second = runner.ask(null, "two", { key: "a", session: { id: ID }, signal: gone.signal });
+    gone.abort();
+    expect(await second).toMatchObject({ reason: "cancelled" });
+    await new Promise((r) => setTimeout(r, 5));
+    answer("1")(pending[0]!);
+    await first;
+    const third = runner.ask(null, "three", { key: "a", session: { id: ID } });
+    await new Promise((r) => setTimeout(r, 5));
+    answer("3")(pending.at(-1)!);
+    expect(await third).toMatchObject({ ok: true, text: "3" });
+  });
+
+  it("runs each app in its own folder", async () => {
+    const { runner, children } = make(answer("ok"), { sandboxDir: (key) => `C:\\sandbox\\${key || "test"}` });
+    await runner.ask(null, "hi", { key: "p1", session: { id: ID } });
+    expect(children[0]!.options.cwd).toBe("C:\\sandbox\\p1");
+  });
+});
+

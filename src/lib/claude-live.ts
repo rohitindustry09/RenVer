@@ -1,12 +1,15 @@
 import { execFile, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { AI_GATEWAY_PORT, createRateLimiter, hashToken, matchToken, newAppToken, type GatewayDeps, type GatewayEvent } from "./ai-gateway";
-import { claudeChildEnv, findClaude, parseClaudeFlags, parseClaudeVersion, validateClaudeModel, type ClaudeModel } from "./claude-cli";
+import { claudeChildEnv, findClaude, isSessionId, parseClaudeFlags, parseClaudeVersion, validateClaudeModel, type ClaudeModel } from "./claude-cli";
 import { createClaudeRunner, type ClaudeRunner } from "./claude-runner";
+import { claudeConfigDir, deleteSessionFiles } from "./claude-sessions";
 import { config } from "./config";
-import { getSetting, listProjects, setSetting, type Project } from "./db";
+import { getProject, getSetting, listProjects, setSetting, updateProjectClaude, type Project } from "./db";
 import { ollamaClient } from "./ollama-live";
 import { decryptEnv, encryptEnv } from "./secrets";
 
@@ -81,9 +84,15 @@ export const setClaudeModel = (model: ClaudeModel | null): void => setSetting(MO
 export const getFallbackModel = (): string | null => getSetting(FALLBACK_KEY);
 export const setFallbackModel = (model: string | null): void => setSetting(FALLBACK_KEY, model);
 
-/** The empty folder Claude Code runs in, so it never starts inside a project or RenVer's own files. */
-function sandboxDir(): string {
-  const dir = path.join(config.dataDir, "claude-sandbox");
+const SAFE_FOLDER = /^[A-Za-z0-9_-]{1,64}$/;
+const sandboxRoot = (): string => path.join(config.dataDir, "claude-sandbox");
+
+/**
+ * The empty folder Claude Code runs in, one per app (the panel's test uses "panel"), so it never starts inside a project
+ * or RenVer's own files.
+ */
+function sandboxDir(key: string): string {
+  const dir = path.join(sandboxRoot(), SAFE_FOLDER.test(key) ? key : "panel");
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 }
@@ -188,7 +197,41 @@ export function gatewayDeps(): GatewayDeps {
     record: (event) => {
       state.counts[event] += 1;
     },
+    sessionFor,
+    resetSession: resetConversation,
   };
+}
+
+/** Deletes an app's saved conversation with Claude (Claude Code's session files). */
+export function deleteConversation(sessionId: string | undefined): void {
+  if (sessionId) deleteSessionFiles(claudeConfigDir(process.env, os.homedir()), sessionId);
+}
+
+/** A fresh id for an app's conversation. */
+export const newSessionId = (): string => randomUUID();
+
+/** The app's conversation id, made (and saved) the first time it is needed. Null when Claude is off for the app. */
+function sessionFor(projectId: string): string | null {
+  const claude = getProject(projectId)?.config.claude;
+  if (!claude?.enabled) return null;
+  if (isSessionId(claude.sessionId)) return claude.sessionId;
+  const sessionId = newSessionId();
+  updateProjectClaude(projectId, { ...claude, sessionId });
+  return sessionId;
+}
+
+/** Starts a new conversation for the app and deletes the old one. */
+export function resetConversation(projectId: string): void {
+  const claude = getProject(projectId)?.config.claude;
+  if (!claude?.enabled) return;
+  updateProjectClaude(projectId, { ...claude, sessionId: newSessionId() });
+  deleteConversation(claude.sessionId);
+}
+
+/** Removes everything Claude kept for an app: its conversation and its empty working folder. */
+export function forgetAppClaude(project: Project): void {
+  deleteConversation(project.config.claude?.sessionId);
+  if (SAFE_FOLDER.test(project.id)) fs.rmSync(path.join(sandboxRoot(), project.id), { recursive: true, force: true });
 }
 
 /** What an app's container is told. Nothing unless Claude is switched on for it. */

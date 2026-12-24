@@ -1,7 +1,7 @@
 import { fail, failFrom, ok } from "@/lib/api";
 import { audited } from "@/lib/audited";
 import { aiGatewayState } from "@/lib/ai-gateway-server";
-import { claudeBinary, forgetTokenCache, getFallbackModel, newEncryptedAppToken } from "@/lib/claude-live";
+import { claudeBinary, forgetAppClaude, forgetTokenCache, getFallbackModel, newEncryptedAppToken, newSessionId, resetConversation } from "@/lib/claude-live";
 import { getProject, updateProjectClaude } from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -26,17 +26,24 @@ export async function GET(_request: Request, { params }: Params) {
 }
 
 /**
- * Body: `{ "enabled": true }`. Switching on makes a new token for this app; switching off forgets it, so the old token
- * stops working at once. The variables reach the app on its next deploy.
+ * Body: `{ "enabled": true }` or `{ "reset": true }`. Switching on makes a new token and a new conversation for this app;
+ * switching off forgets the token (so it stops working at once) and deletes the app's conversation. Reset starts a new
+ * conversation and deletes the old one. The variables reach the app on its next deploy.
  */
 async function handlePUT(request: Request, { params }: Params) {
   try {
     const project = getProject((await params).id);
     if (!project) return fail("Project not found.", 404);
-    const body = (await request.json()) as { enabled?: unknown };
+    const body = (await request.json()) as { enabled?: unknown; reset?: unknown };
+    if (body.reset === true) {
+      if (!project.config.claude?.enabled) return fail("Claude is off for this app.", 409);
+      resetConversation(project.id);
+      return ok({ enabled: true, needsRedeploy: false, reset: true });
+    }
     if (typeof body.enabled !== "boolean") return fail("Say whether Claude is on or off.", 400);
     if (body.enabled && project.config.claude?.enabled) return ok({ enabled: true, needsRedeploy: false });
-    updateProjectClaude(project.id, body.enabled ? { enabled: true, tokenEncrypted: newEncryptedAppToken() } : null);
+    updateProjectClaude(project.id, body.enabled ? { enabled: true, tokenEncrypted: newEncryptedAppToken(), sessionId: newSessionId() } : null);
+    if (!body.enabled) forgetAppClaude(project);
     forgetTokenCache();
     return ok({ enabled: body.enabled, needsRedeploy: true });
   } catch (error) {
@@ -44,4 +51,4 @@ async function handlePUT(request: Request, { params }: Params) {
   }
 }
 
-export const PUT = audited("project.claude", handlePUT, { detail: (b) => (b.enabled ? "on" : "off") });
+export const PUT = audited("project.claude", handlePUT, { detail: (b) => (b.reset === true ? "new conversation" : b.enabled ? "on" : "off") });

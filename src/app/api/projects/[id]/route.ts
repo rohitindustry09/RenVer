@@ -1,5 +1,5 @@
 import { audited } from "@/lib/audited";
-import { forgetTokenCache } from "@/lib/claude-live";
+import { forgetAppClaude, forgetTokenCache } from "@/lib/claude-live";
 import { fail, failFrom, ok, publicProject } from "@/lib/api";
 import { config } from "@/lib/config";
 import { serverAddresses } from "@/lib/domains";
@@ -74,6 +74,7 @@ async function handleDELETE(_request: Request, { params }: Context) {
     deleteProject(id);
     forgetWebhookSecret(id);
     forgetTokenCache();
+    forgetAppClaude(project);
     await syncProxy(() => undefined);
     return ok({ deleted: id });
   } catch (error) {
