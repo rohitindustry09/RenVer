@@ -13,8 +13,11 @@ interface Deps {
   isRunning: () => Promise<boolean>;
   /** Starts a program that keeps running after RenVer stops. Returns its process id when known. */
   spawnDetached: (command: string, args: string[], env: Record<string, string>) => number | null;
-  killPid: (pid: number) => void;
-  /** Last resort for a server RenVer did not start: stop it by program name. */
+  killPid: (pid: number) => Promise<void> | void;
+  /**
+   * Stops every Ollama program by name, including what restarts the server (the Ollama app in the Windows tray or the
+   * macOS menu bar), so it does not come straight back.
+   */
   killByName: () => Promise<void>;
   warm: (model: string) => Promise<void>;
   defaultModel: () => string | null;
@@ -24,7 +27,19 @@ interface Deps {
 }
 
 const DEFAULT_ATTEMPTS = 20;
+const MAX_STOP_ATTEMPTS = 10;
 const POLL_MS = 1000;
+/** How long to watch a stopped server for something starting it again. */
+const RESPAWN_CHECK_MS = 4000;
+
+/** What starts Ollama again by itself on each system, and how to turn that off. */
+function restartedBy(platform: string): string {
+  if (platform === "win32") {
+    return "The Ollama app in the Windows system tray starts it again: right-click the Ollama icon near the clock, choose Quit Ollama, then press Stop server again. To keep it from starting with Windows, turn Ollama off in Task Manager > Startup apps.";
+  }
+  if (platform === "darwin") return "The Ollama app in the menu bar starts it again: quit it from its menu-bar icon, then press Stop server again.";
+  return "Its system service starts it again. Run: sudo systemctl stop ollama (and sudo systemctl disable ollama to keep it off after a restart).";
+}
 
 /**
  * Starts and stops the Ollama server. It is started with `ollama serve` and listens only where containers can reach it
@@ -36,6 +51,15 @@ export function createServerControl(deps: Deps) {
   async function waitUntilUp(): Promise<boolean> {
     for (let i = 0; i < (deps.attempts ?? DEFAULT_ATTEMPTS); i += 1) {
       if (await deps.isRunning()) return true;
+      await deps.sleep(POLL_MS);
+    }
+    return false;
+  }
+
+  async function waitUntilDown(): Promise<boolean> {
+    const attempts = Math.min(deps.attempts ?? DEFAULT_ATTEMPTS, MAX_STOP_ATTEMPTS);
+    for (let i = 0; i < attempts; i += 1) {
+      if (!(await deps.isRunning())) return true;
       await deps.sleep(POLL_MS);
     }
     return false;
@@ -56,15 +80,18 @@ export function createServerControl(deps: Deps) {
       return { ok: true, alreadyRunning: false };
     },
 
+    /** Stops the server and then checks that it really stopped and stays stopped, instead of assuming it did. */
     async stop(): Promise<StopResult> {
-      try {
-        if (trackedPid !== null) deps.killPid(trackedPid);
-        else await deps.killByName();
-        trackedPid = null;
-        return { ok: true };
-      } catch (error) {
-        return { ok: false, error: `Could not stop Ollama: ${error instanceof Error ? error.message : String(error)}` };
+      const pid = trackedPid;
+      trackedPid = null;
+      if (pid !== null) await Promise.resolve().then(() => deps.killPid(pid)).catch(() => undefined);
+      await deps.killByName().catch(() => undefined);
+      if (!(await waitUntilDown())) {
+        return { ok: false, error: `Ollama is still running. ${restartedBy(deps.platform)} If it runs as another user or as a service, stop it there.` };
       }
+      await deps.sleep(RESPAWN_CHECK_MS);
+      if (await deps.isRunning()) return { ok: false, error: `Ollama stopped, then started again by itself. ${restartedBy(deps.platform)}` };
+      return { ok: true };
     },
   };
 }

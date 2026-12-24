@@ -56,14 +56,29 @@ export async function detectOllama(): Promise<Detected> {
   }
 }
 
-function killByName(): Promise<void> {
-  const [command, args] = process.platform === "win32" ? ["taskkill", ["/IM", "ollama.exe", "/F"]] : ["pkill", ["-x", "ollama"]];
-  return run(command as string, args as string[], { timeout: COMMAND_TIMEOUT_MS, windowsHide: true }).then(() => undefined);
+/** Each program that keeps Ollama running: first what restarts the server (the tray or menu-bar app), then the server. */
+const OLLAMA_PROGRAMS: Record<string, [string, string[]][]> = {
+  win32: [
+    ["taskkill", ["/IM", "ollama app.exe", "/T", "/F"]],
+    ["taskkill", ["/IM", "ollama.exe", "/T", "/F"]],
+  ],
+  darwin: [
+    ["pkill", ["-x", "Ollama"]],
+    ["pkill", ["-x", "ollama"]],
+  ],
+};
+const DEFAULT_PROGRAMS: [string, string[]][] = [["pkill", ["-x", "ollama"]]];
+
+/** One that is not running is fine; whether Ollama really stopped is checked afterwards. */
+async function killByName(): Promise<void> {
+  for (const [command, args] of OLLAMA_PROGRAMS[process.platform] ?? DEFAULT_PROGRAMS) {
+    await run(command, args, { timeout: COMMAND_TIMEOUT_MS, windowsHide: true }).catch(() => undefined);
+  }
 }
 
-function killPid(pid: number): void {
+async function killPid(pid: number): Promise<void> {
   if (process.platform === "win32") {
-    void run("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true }).catch(() => undefined);
+    await run("taskkill", ["/PID", String(pid), "/T", "/F"], { timeout: COMMAND_TIMEOUT_MS, windowsHide: true }).catch(() => undefined);
     return;
   }
   process.kill(pid);

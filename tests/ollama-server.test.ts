@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createServerControl } from "@/lib/ollama-server";
 
-function setup(opts: { runningAfter?: number; binary?: string | null; platform?: string; defaultModel?: string | null } = {}) {
+function setup(opts: { runningAfter?: number; binary?: string | null; platform?: string; defaultModel?: string | null; isRunning?: () => boolean } = {}) {
   const log: string[] = [];
   const spawned: { command: string; args: string[]; env: Record<string, string> }[] = [];
   const killed: string[] = [];
@@ -14,13 +14,14 @@ function setup(opts: { runningAfter?: number; binary?: string | null; platform?:
     baseEnv: { PATH: "x", OLLAMA_MODELS: "D:\\models" },
     isRunning: async () => {
       checks += 1;
+      if (opts.isRunning) return opts.isRunning();
       return runAfter >= 0 && checks > runAfter;
     },
     spawnDetached: (command, args, env) => {
       spawned.push({ command, args, env });
       return 4321;
     },
-    killPid: (pid) => {
+    killPid: async (pid) => {
       killed.push(`pid:${pid}`);
     },
     killByName: async () => {
@@ -89,16 +90,88 @@ describe("start", () => {
 });
 
 describe("stop", () => {
-  it("stops the server RenVer started by its process id", async () => {
-    const { control, killed } = setup({ runningAfter: 1 });
-    await control.start();
+  // Running until something kills it; `respawns` makes it come back like a tray app or a system service would.
+  const server = (respawns = false) => {
+    let up = true;
+    let killedOnce = false;
+    return {
+      isRunning: () => {
+        if (killedOnce && respawns) up = true;
+        return up;
+      },
+      kill: () => {
+        up = false;
+        killedOnce = true;
+      },
+    };
+  };
+
+  it("stops the server RenVer started, also by name, and checks it really stopped", async () => {
+    const s = server();
+    let checks = 0;
+    // Down before the start, up once `ollama serve` was started, down after the kill.
+    const { control, killed } = setup({ isRunning: () => (checks++ === 0 ? false : s.isRunning()) });
+    expect(await control.start()).toEqual({ ok: true, alreadyRunning: false });
+    s.kill();
     expect(await control.stop()).toEqual({ ok: true });
-    expect(killed).toEqual(["pid:4321"]);
+    expect(killed).toEqual(["pid:4321", "by-name"]);
   });
 
-  it("falls back to the program name for a server somebody else started", async () => {
-    const { control, killed } = setup({ runningAfter: 0 });
-    expect(await control.stop()).toEqual({ ok: true });
-    expect(killed).toEqual(["by-name"]);
+  it("stops a server somebody else started by its program name", async () => {
+    const s = server();
+    let killedNames = 0;
+    const { control } = setup({ isRunning: s.isRunning });
+    const stopping = control.stop();
+    killedNames += 1;
+    s.kill();
+    expect(await stopping).toEqual({ ok: true });
+    expect(killedNames).toBe(1);
+  });
+
+  it("says why when Ollama comes back by itself on Windows (the Ollama app in the tray)", async () => {
+    const s = server(true);
+    const { control } = setup({ isRunning: s.isRunning, platform: "win32" });
+    s.kill();
+    const result = await control.stop();
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toMatch(/tray/i);
+  });
+
+  it("says why when Ollama comes back by itself on Linux (its system service)", async () => {
+    const s = server(true);
+    const { control } = setup({ isRunning: s.isRunning, platform: "linux" });
+    s.kill();
+    const result = await control.stop();
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toMatch(/systemctl stop ollama/);
+  });
+
+  it("still tries by name when stopping by process id fails", async () => {
+    const s = server();
+    const { control, killed } = setup({ isRunning: s.isRunning });
+    await control.start();
+    const failing = createServerControl({
+      binary: () => "ollama",
+      platform: "win32",
+      bridgeAddress: () => null,
+      baseEnv: {},
+      isRunning: async () => s.isRunning(),
+      spawnDetached: () => 99,
+      killPid: async () => {
+        throw new Error("no such process");
+      },
+      killByName: async () => {
+        killed.push("by-name-2");
+        s.kill();
+      },
+      warm: async () => undefined,
+      defaultModel: () => null,
+      sleep: async () => undefined,
+      attempts: 2,
+    });
+    s.kill();
+    expect(await failing.stop()).toEqual({ ok: true });
+    expect(killed).toContain("by-name-2");
+    void control;
   });
 });
